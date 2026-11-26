@@ -1,0 +1,160 @@
+name: Deploy game
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "game/**"
+      - ".godot-version"
+      - ".github/workflows/deploy-game.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "game/**"
+      - ".godot-version"
+      - ".github/workflows/deploy-game.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Never run two Pages deployments at the same time, and never cancel one halfway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build web export
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Read Godot version
+        id: godot
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < .godot-version)"
+          version="${version%-stable}"   # tolerate "4.x.y-stable" as well
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error file=.godot-version::Expected a version like 4.7.2, got '$version'"
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "bin_dir=$HOME/.godot-bin"
+            # Godot looks for templates in a folder named "<version>.stable".
+            echo "templates_dir=$HOME/.local/share/godot/export_templates/${version}.stable"
+          } >> "$GITHUB_OUTPUT"
+          echo "Godot $version"
+
+      - name: Restore Godot from cache
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.godot.outputs.bin_dir }}
+            ${{ steps.godot.outputs.templates_dir }}
+          key: godot-${{ runner.os }}-${{ steps.godot.outputs.version }}-web
+
+      - name: Download Godot and export templates
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          VERSION: ${{ steps.godot.outputs.version }}
+          BIN_DIR: ${{ steps.godot.outputs.bin_dir }}
+          TEMPLATES_DIR: ${{ steps.godot.outputs.templates_dir }}
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot/releases/download/${VERSION}-stable"
+          editor="Godot_v${VERSION}-stable_linux.x86_64"
+          templates="Godot_v${VERSION}-stable_export_templates.tpz"
+          tmp="$(mktemp -d)"
+          cd "$tmp"
+
+          for file in "$editor.zip" "$templates" SHA512-SUMS.txt; do
+            curl -fsSL --retry 3 -o "$file" "$base/$file"
+          done
+          grep -E " (${editor}\.zip|${templates})\$" SHA512-SUMS.txt | sha512sum -c -
+
+          mkdir -p "$BIN_DIR" "$TEMPLATES_DIR"
+          unzip -q "$editor.zip"
+          install -m 755 "$editor" "$BIN_DIR/godot"
+
+          # The .tpz is a zip with everything under templates/. The full set is
+          # >1 GB, so only the web templates (+ version.txt) are installed and cached.
+          unzip -q -j -o "$templates" 'templates/web_*' 'templates/version.txt' -d "$TEMPLATES_DIR"
+          ls -la "$TEMPLATES_DIR"
+          cd / && rm -rf "$tmp"
+
+      - name: Add Godot to PATH
+        run: echo "${{ steps.godot.outputs.bin_dir }}" >> "$GITHUB_PATH"
+
+      # A single --import pass is enough: it scans the project, imports all
+      # assets and builds the global class cache before exiting (checked on a
+      # clean checkout with Godot 4.7). If assets ever show up missing in the
+      # export, a second pass is the usual fix.
+      - name: Import project
+        run: godot --headless --path game --import
+
+      - name: Export for web
+        run: |
+          mkdir -p build/web
+          godot --headless --path game --export-release "Web" ../build/web/index.html
+
+      - name: Verify export
+        run: |
+          set -euo pipefail
+          missing=0
+          for file in index.html index.js index.wasm index.pck; do
+            if [[ ! -s "build/web/$file" ]]; then
+              echo "::error::Web export is incomplete: build/web/$file is missing or empty"
+              missing=1
+            fi
+          done
+          echo "Export contents:"
+          ls -lh build/web
+          exit "$missing"
+
+      - name: Write version.txt
+        run: |
+          {
+            echo "${GITHUB_SHA}"
+            date -u +"%Y-%m-%dT%H:%M:%SZ"
+          } > build/web/version.txt
+          cat build/web/version.txt
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/web
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+      - name: Summary
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          {
+            echo "### Deployed to GitHub Pages"
+            echo ""
+            echo "- Game: ${PAGE_URL}"
+            echo "- Build info: ${PAGE_URL}version.txt"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

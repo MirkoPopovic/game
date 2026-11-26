@@ -1,0 +1,134 @@
+# Game
+
+Browser-based 3D top-down game built with Godot 4 (GDScript, GL Compatibility renderer).
+
+The current state is a minimal starting point: a capsule on a 40×40 m plane that you move with WASD while an isometric camera follows it. A small label in the top-left corner shows the FPS and the build version.
+
+The game is published to **GitHub Pages** automatically on every push to `main`.
+
+```
+.
+├── .github/workflows/deploy-game.yml   # Build on PRs; build + publish to GitHub Pages on main
+├── game/                               # Godot project root
+│   ├── project.godot
+│   ├── export_presets.cfg              # "Web" preset (committed on purpose)
+│   ├── entities/player/                # player.tscn, player.gd
+│   ├── ui/debug_overlay.gd             # FPS + build version label
+│   └── world/                          # main.tscn (main scene), follow_camera.gd
+├── infra/nginx/game.conf               # Not used yet: for a later droplet deployment
+├── .godot-version                      # Exact Godot version used locally and in CI
+└── README.md
+```
+
+## Requirements
+
+- **Godot `4.7.2`** (stable): the exact version is in [`.godot-version`](.godot-version), and CI reads it from there. Use the standard build, not the .NET/Mono one. Download it from <https://godotengine.org/download/archive/>.
+- **Web export templates** for the same version. In the editor, go to *Editor → Manage Export Templates → Download and Install*.
+
+When you upgrade Godot, change `.godot-version` (just `4.x.y`, without `-stable`), open the project once in the new editor and commit any files it rewrites.
+
+## Open and run
+
+1. Start Godot, click **Import**, and select `game/project.godot`.
+2. Press **F5** (Play) to run the main scene (`world/main.tscn`).
+
+Controls: **W A S D** move the player relative to the camera. The keys are bound to the `move_up`, `move_down`, `move_left` and `move_right` actions under *Project Settings → Input Map*. They use physical key positions, so they also work on AZERTY and other layouts.
+
+You can tune movement and camera settings in the Inspector:
+
+| Node | Export | Default |
+|---|---|---|
+| `Player` | `speed`, `acceleration`, `deceleration` | 6 m/s, 40 m/s², 60 m/s² |
+| `FollowCamera` | `pitch_degrees`, `yaw_degrees`, `distance`, `follow_sharpness` | 55°, 45°, 20 m, 8 |
+
+The debug label shows `Build: dev` when you run in the editor, or in a local export that has no `version.txt`.
+
+### Conventions
+
+- **GDScript only, statically typed.** `untyped_declaration` is set to *error* in the project settings, so `var x = 1` will not run. Write `var x: int = 1` or `var x := 1`.
+- **GL Compatibility renderer only.** It is the only renderer that runs on the web, so check features against it.
+- **Physics interpolation is on.** Move bodies in `_physics_process`. Anything that follows a body in `_process`, like the camera, should read `get_global_transform_interpolated()`.
+- **No addons.**
+
+## Web build
+
+### Export
+
+From the editor: *Project → Export… → Web → Export Project* (the output is `build/web/index.html`).
+
+From the command line (the export path is relative to `game/`):
+
+```sh
+mkdir -p build/web
+godot --headless --path game --import
+godot --headless --path game --export-release "Web" ../build/web/index.html
+```
+
+### Test locally before pushing
+
+Browsers will not load the `.wasm` file over `file://`, so serve the folder over HTTP:
+
+```sh
+cd build/web
+python3 -m http.server 8000
+```
+
+Then open <http://localhost:8000> in Chrome or Firefox.
+
+### Web constraints (why the preset looks the way it does)
+
+- **Thread support is OFF** (`variant/thread_support=false`) and must stay off. A threaded Godot build needs `SharedArrayBuffer`, which only works when the server sends COOP/COEP headers (cross-origin isolation). GitHub Pages can't send custom headers, so a threaded build would not start there.
+- **Everything is loaded by relative path** (`index.js`, `index.wasm`, `index.pck`, `version.txt`), so the game works from a subpath such as `https://<user>.github.io/<repo>/`. Don't add root-relative paths (`/something`) in a custom HTML shell or `Head Include`.
+- **Keyboard focus:** the preset's *Focus Canvas on Start* option gives the game canvas keyboard focus as soon as the game loads, so WASD works immediately. If input doesn't respond (for example after clicking the address bar or switching tabs), **click the game once**.
+- **Caching:** GitHub Pages sends `Cache-Control: max-age=600` for every file, and you can't change that. A tester who opened the game recently may get the previous build for up to **10 minutes** after a deploy.
+  - Godot's web loader always fetches `<name>.wasm` and `<name>.pck` by fixed names, and it has no supported way to add a version query string to those URLs. Cache-busting them would require patching `fetch()` or rewriting the exported files, so we don't do it.
+  - **Workaround:** do a hard refresh (**Ctrl+Shift+R**, or **Cmd+Shift+R** on macOS), or open DevTools with *Disable cache* checked. Check the `Build:` label or `version.txt` against the latest commit to confirm which build you have.
+
+## Publishing to GitHub Pages
+
+### One-time setup
+
+1. Push the repository to GitHub.
+2. Open **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
+3. That's it. No secrets are needed, because the workflow authenticates with the built-in `GITHUB_TOKEN` (OIDC).
+
+> On a **free GitHub plan, Pages only works for public repositories.** Private repositories need GitHub Pro, Team or Enterprise.
+
+### Where the game lives
+
+- Game: `https://<user>.github.io/<repo>/`
+- Live build info: `https://<user>.github.io/<repo>/version.txt` has two lines: the commit SHA, then the build time in UTC. The in-game label shows the same values (short SHA + time).
+
+The workflow run summary and the `github-pages` environment (in the repo sidebar under *Deployments*) also link to the published URL.
+
+### What the workflow does
+
+`.github/workflows/deploy-game.yml`:
+
+| Event | `build` job | `deploy` job |
+|---|---|---|
+| Push to `main` touching `game/**`, `.godot-version` or the workflow | ✅ | ✅ publishes to Pages |
+| Pull request to `main` (same paths) | ✅ (incl. verification) | ❌ skipped |
+| Manual run (*Actions → Deploy game → Run workflow*) | ✅ | ✅ only when run on `main` |
+
+`build` job:
+
+1. Reads the Godot version from `.godot-version`.
+2. Restores Godot from the `actions/cache` cache (keyed on the version). On a cache miss, it downloads the official Linux editor and export templates from GitHub releases and checks them against `SHA512-SUMS.txt`. It installs only the web templates, to `~/.local/share/godot/export_templates/<version>.stable/`, because the full set is over 1 GB.
+3. Runs `godot --headless --path game --import`, then the `Web` export to `build/web/`.
+4. Fails if `index.html`, `index.js`, `index.wasm` or `index.pck` is missing, and prints the file sizes.
+5. Writes `build/web/version.txt`.
+6. Uploads the Pages artifact (only on `main`).
+
+`deploy` job: runs `actions/deploy-pages` and writes the URL to the run summary.
+
+All runs share the `pages` concurrency group, so deployments never overlap and are never cancelled halfway.
+
+## Later: droplet deployment
+
+GitHub Pages is the test host for now. When the game moves to its own server (DigitalOcean droplet + nginx):
+
+- **Only the `deploy` job changes.** It will rsync `build/web` to the server over SSH and switch a `current` symlink. Those steps will also need SSH credentials as repository secrets.
+- **The `build` job stays the same.** It produces the same `build/web` output, including `version.txt`.
+- `infra/nginx/game.conf` is a ready-made site config for that server. It serves the build with the `application/wasm` MIME type and gzip, sends `no-cache` so new deploys show up immediately, and has a commented-out `/api/` proxy to `127.0.0.1:8080` for the future backend.
+- With your own server you control the headers, so the caching limitation above goes away.

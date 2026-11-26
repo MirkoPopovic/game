@@ -1,0 +1,2 @@
+# Normalize line endings; Godot writes LF everywhere.
+* text=auto eol=lf

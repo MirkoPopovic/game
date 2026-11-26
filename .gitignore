@@ -1,0 +1,13 @@
+# Godot editor cache and imported assets (regenerated on import)
+.godot/
+
+# Export output
+/build/
+
+# export_presets.cfg holds no secrets in this project and the CI needs it,
+# so make sure it is always committed (some Godot templates ignore it).
+!game/export_presets.cfg
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
