@@ -33,7 +33,7 @@ When you upgrade Godot, change `.godot-version` (just `4.x.y`, without `-stable`
 1. Start Godot, click **Import**, and select `game/project.godot`.
 2. Press **F5** (Play) to run the main scene (`world/main.tscn`).
 
-Controls: **W A S D** move the player relative to the camera. The keys are bound to the `move_up`, `move_down`, `move_left` and `move_right` actions under *Project Settings → Input Map*. They use physical key positions, so they also work on AZERTY and other layouts.
+Controls: **W A S D** or the **arrow keys** move the player relative to the camera. The keys are bound to the `move_up`, `move_down`, `move_left` and `move_right` actions under *Project Settings → Input Map*. They use physical key positions, so they also work on AZERTY and other layouts.
 
 You can tune movement and camera settings in the Inspector:
 
