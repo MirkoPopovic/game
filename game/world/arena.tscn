@@ -1,0 +1,111 @@
+[gd_scene format=3]
+
+[sub_resource type="Gradient" id="Gradient_grass"]
+offsets = PackedFloat32Array(0, 0.5, 1)
+colors = PackedColorArray(0.16, 0.38, 0.11, 1, 0.24, 0.5, 0.16, 1, 0.34, 0.6, 0.2, 1)
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_grass"]
+frequency = 0.03
+fractal_octaves = 4
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_grass"]
+width = 256
+height = 256
+seamless = true
+color_ramp = SubResource("Gradient_grass")
+noise = SubResource("FastNoiseLite_grass")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_grass"]
+albedo_texture = SubResource("NoiseTexture2D_grass")
+roughness = 1.0
+uv1_scale = Vector3(35, 35, 1)
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_ground"]
+material = SubResource("StandardMaterial3D_grass")
+size = Vector2(140, 140)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
+size = Vector3(140, 1, 140)
+
+[sub_resource type="Gradient" id="Gradient_marble"]
+offsets = PackedFloat32Array(0, 0.72, 0.9, 1)
+colors = PackedColorArray(0.94, 0.93, 0.9, 1, 0.9, 0.89, 0.86, 1, 0.66, 0.66, 0.68, 1, 0.45, 0.45, 0.5, 1)
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_marble"]
+frequency = 0.008
+fractal_type = 2
+fractal_octaves = 5
+domain_warp_enabled = true
+domain_warp_amplitude = 40.0
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_marble"]
+width = 512
+height = 512
+seamless = true
+color_ramp = SubResource("Gradient_marble")
+noise = SubResource("FastNoiseLite_marble")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_marble"]
+albedo_texture = SubResource("NoiseTexture2D_marble")
+roughness = 0.25
+uv1_scale = Vector3(0.2, 0.2, 0.2)
+uv1_triplanar = true
+
+[sub_resource type="BoxMesh" id="BoxMesh_wall_ns"]
+material = SubResource("StandardMaterial3D_marble")
+size = Vector3(102, 2.5, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_wall_ns"]
+size = Vector3(102, 2.5, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_wall_ew"]
+material = SubResource("StandardMaterial3D_marble")
+size = Vector3(1, 2.5, 100)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_wall_ew"]
+size = Vector3(1, 2.5, 100)
+
+[node name="Arena" type="Node3D"]
+
+[node name="Ground" type="StaticBody3D" parent="."]
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("PlaneMesh_ground")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+shape = SubResource("BoxShape3D_ground")
+
+[node name="Walls" type="StaticBody3D" parent="."]
+
+[node name="NorthMesh" type="MeshInstance3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, -50.5)
+mesh = SubResource("BoxMesh_wall_ns")
+
+[node name="NorthShape" type="CollisionShape3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, -50.5)
+shape = SubResource("BoxShape3D_wall_ns")
+
+[node name="SouthMesh" type="MeshInstance3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 50.5)
+mesh = SubResource("BoxMesh_wall_ns")
+
+[node name="SouthShape" type="CollisionShape3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 50.5)
+shape = SubResource("BoxShape3D_wall_ns")
+
+[node name="WestMesh" type="MeshInstance3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -50.5, 1.25, 0)
+mesh = SubResource("BoxMesh_wall_ew")
+
+[node name="WestShape" type="CollisionShape3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -50.5, 1.25, 0)
+shape = SubResource("BoxShape3D_wall_ew")
+
+[node name="EastMesh" type="MeshInstance3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 50.5, 1.25, 0)
+mesh = SubResource("BoxMesh_wall_ew")
+
+[node name="EastShape" type="CollisionShape3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 50.5, 1.25, 0)
+shape = SubResource("BoxShape3D_wall_ew")

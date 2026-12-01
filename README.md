@@ -2,7 +2,7 @@
 
 Browser-based 3D top-down game built with Godot 4 (GDScript, GL Compatibility renderer).
 
-The current state is a minimal starting point: a capsule on a 40×40 m plane that you move with WASD while an isometric camera follows it. Orange 2 m boxes scattered around the map block the player, and red capsule enemies with health bars walk straight toward the player (no pathfinding yet, so they can get stuck behind boxes). The player automatically casts a homing fireball at the nearest enemy in range; it follows the enemy until it hits, and disappears if it runs into a box. An enemy dies after 4 hits. A small label in the top-left corner shows the FPS and the build version.
+The current state is a minimal starting point: a capsule that you move with WASD while an isometric camera follows it, inside a 100×100 m grass arena closed off by marble walls (no obstacles inside for now). Red capsule enemies with health bars walk straight toward the player (no pathfinding yet). The player automatically casts a homing fireball at the nearest enemy in range; it follows the enemy until it hits, and disappears if it runs into a wall. An enemy dies after 4 hits. A small label in the top-left corner shows the FPS and the build version.
 
 The game is published to **GitHub Pages** automatically on every push to `main`.
 
@@ -15,9 +15,9 @@ The game is published to **GitHub Pages** automatically on every push to `main`.
 │   ├── entities/player/                # player.tscn, player.gd
 │   ├── entities/enemy/                 # enemy.tscn, enemy.gd (red capsule with health bar that chases the player)
 │   ├── entities/fireball/              # fireball.tscn, fireball.gd (homing projectile)
-│   ├── entities/obstacle/              # obstacle_box.tscn (orange 2 m box, static collider)
+│   ├── entities/obstacle/              # obstacle_box.tscn (orange 2 m box, static collider; not placed in the map right now)
 │   ├── ui/debug_overlay.gd             # FPS + build version label
-│   └── world/                          # main.tscn (main scene), follow_camera.gd
+│   └── world/                          # main.tscn (main scene), arena.tscn (grass ground + marble walls), follow_camera.gd
 ├── infra/nginx/game.conf               # Not used yet: for a later droplet deployment
 ├── .godot-version                      # Exact Godot version used locally and in CI
 └── README.md
