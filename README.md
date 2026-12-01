@@ -2,7 +2,7 @@
 
 Browser-based 3D top-down game built with Godot 4 (GDScript, GL Compatibility renderer).
 
-The current state is a minimal starting point: a capsule on a 40×40 m plane that you move with WASD while an isometric camera follows it. A small label in the top-left corner shows the FPS and the build version.
+The current state is a minimal starting point: a capsule on a 40×40 m plane that you move with WASD while an isometric camera follows it. Orange 2 m boxes scattered around the map block the player. A small label in the top-left corner shows the FPS and the build version.
 
 The game is published to **GitHub Pages** automatically on every push to `main`.
 
@@ -13,6 +13,7 @@ The game is published to **GitHub Pages** automatically on every push to `main`.
 │   ├── project.godot
 │   ├── export_presets.cfg              # "Web" preset (committed on purpose)
 │   ├── entities/player/                # player.tscn, player.gd
+│   ├── entities/obstacle/              # obstacle_box.tscn (orange 2 m box, static collider)
 │   ├── ui/debug_overlay.gd             # FPS + build version label
 │   └── world/                          # main.tscn (main scene), follow_camera.gd
 ├── infra/nginx/game.conf               # Not used yet: for a later droplet deployment

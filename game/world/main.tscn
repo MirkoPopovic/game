@@ -3,6 +3,7 @@
 [ext_resource type="PackedScene" path="res://entities/player/player.tscn" id="1_player"]
 [ext_resource type="Script" path="res://world/follow_camera.gd" id="2_camera"]
 [ext_resource type="Script" path="res://ui/debug_overlay.gd" id="3_debug"]
+[ext_resource type="PackedScene" path="res://entities/obstacle/obstacle_box.tscn" id="4_obstacle"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_main"]
 
@@ -37,6 +38,47 @@ mesh = SubResource("PlaneMesh_ground")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 shape = SubResource("BoxShape3D_ground")
+
+[node name="Obstacles" type="Node3D" parent="."]
+
+[node name="Box1" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0, 3)
+
+[node name="Box2" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(0.866025, 0, -0.5, 0, 1, 0, 0.5, 0, 0.866025, -6, 0, 4)
+
+[node name="Box3" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, -7)
+
+[node name="Box4" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, 0.707107, -5, 0, -5)
+
+[node name="Box5" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, 10, 0, -3)
+
+[node name="Box6" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11, 0, -10)
+
+[node name="Box6Top" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, 0.707107, -11, 2, -10)
+
+[node name="Box7" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(0.866025, 0, -0.5, 0, 1, 0, 0.5, 0, 0.866025, 12, 0, 10)
+
+[node name="Box8" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3, 0, 11)
+
+[node name="Box9" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, -13, 0, 3)
+
+[node name="WallA" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7, 0, -12)
+
+[node name="WallB" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0, -12)
+
+[node name="WallC" parent="Obstacles" instance=ExtResource("4_obstacle")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11, 0, -12)
 
 [node name="Player" parent="." instance=ExtResource("1_player")]
 
