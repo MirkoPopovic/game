@@ -10,7 +10,7 @@ extends Camera3D
 ## Rotation around the vertical axis, in degrees.
 @export_range(-180.0, 180.0) var yaw_degrees: float = 45.0
 ## Distance from the target along the view direction, in meters.
-@export var distance: float = 20.0
+@export var distance: float = 26.0
 ## Higher values follow more tightly. Frame-rate independent.
 @export var follow_sharpness: float = 8.0
 

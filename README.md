@@ -40,7 +40,7 @@ You can tune movement and camera settings in the Inspector:
 | Node | Export | Default |
 |---|---|---|
 | `Player` | `speed`, `acceleration`, `deceleration` | 6 m/s, 40 m/s², 60 m/s² |
-| `FollowCamera` | `pitch_degrees`, `yaw_degrees`, `distance`, `follow_sharpness` | 55°, 45°, 20 m, 8 |
+| `FollowCamera` | `pitch_degrees`, `yaw_degrees`, `distance`, `follow_sharpness` | 55°, 45°, 26 m, 8 |
 
 The debug label shows `Build: dev` when you run in the editor, or in a local export that has no `version.txt`.
 
