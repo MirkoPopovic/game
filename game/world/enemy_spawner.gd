@@ -1,28 +1,35 @@
 class_name EnemySpawner
 extends Node3D
-## Spawns waves of enemies as children of this node. Every `wave_interval`
-## seconds it spawns a wave, and waves grow over time. Each enemy appears at a
-## random spot around the player that the camera cannot currently see, so
-## enemies never pop in on screen. Spawning stops when the player dies.
+## Spawns waves of enemies as children of this node. A new wave only comes
+## once enough enemies have died since the last one (a share of that wave's
+## size), and never pushes the number of living enemies above `max_alive`, to
+## keep the frame rate up. Waves grow over time. Each enemy appears at a random
+## spot around the player that the camera cannot currently see, so enemies
+## never pop in on screen. Spawning stops when the player dies.
 
 const ENEMY_SCENE: PackedScene = preload("res://entities/enemy/enemy.tscn")
 ## Random spots tried per enemy before giving up on it for this wave.
 const SPAWN_ATTEMPTS: int = 30
 ## Height of the box checked against the camera view (enemy + health bar), in m.
 const ENEMY_HEIGHT: float = 3.0
+## Seconds before trying again when a wave could not spawn anyone.
+const RETRY_DELAY: float = 1.0
 
 ## Seconds before the first wave.
 @export var first_wave_delay: float = 1.0
-## Seconds between waves.
-@export var wave_interval: float = 4.0
+## Share of the last wave that has to die before the next one comes
+## (0.7 = 70%, rounded up). Any enemy's death counts, not only that wave's.
+@export_range(0.0, 1.0) var kill_share_for_next_wave: float = 0.7
+## Seconds between the needed kills and the next wave.
+@export var wave_delay: float = 1.5
 ## Enemies in the first wave.
 @export var start_wave_size: int = 3
 ## Waves get one more enemy every this many seconds.
 @export var extra_enemy_every: float = 20.0
 ## Waves never get bigger than this.
 @export var max_wave_size: int = 12
-## No new enemies while this many are alive.
-@export var max_alive: int = 60
+## Hard limit on living enemies; a wave is cut short to stay under it.
+@export var max_alive: int = 40
 ## Enemies spawn within this distance of the center on X and Z (inside the walls), in m.
 @export var arena_half_size: float = 48.0
 ## Distance range from the player where enemies may spawn, in m.
@@ -35,6 +42,8 @@ const ENEMY_HEIGHT: float = 3.0
 var _player: Player
 var _elapsed: float = 0.0
 var _next_wave_in: float
+## Enemy deaths still needed before the countdown to the next wave starts.
+var _kills_needed: int = 0
 
 
 func _ready() -> void:
@@ -46,24 +55,41 @@ func _physics_process(delta: float) -> void:
 	if _player == null or _player.is_dead():
 		return
 	_elapsed += delta
+	if _kills_needed > 0:
+		return
 	_next_wave_in -= delta
 	if _next_wave_in > 0.0:
 		return
-	_next_wave_in = wave_interval
-	_spawn_wave()
+
+	var spawned: int = _spawn_wave()
+	if spawned == 0:
+		# At the limit, or no free off-screen spot: try again shortly.
+		_next_wave_in = RETRY_DELAY
+		return
+	_kills_needed = ceili(spawned * kill_share_for_next_wave)
+	_next_wave_in = wave_delay
 
 
-func _spawn_wave() -> void:
+## Spawns one wave and returns how many enemies were actually created.
+func _spawn_wave() -> int:
 	var wave_size: int = mini(start_wave_size + floori(_elapsed / extra_enemy_every), max_wave_size)
 	var room: int = max_alive - get_tree().get_node_count_in_group(&"enemy")
+	var spawned: int = 0
 	for _i: int in mini(wave_size, room):
 		var spot: Vector3 = _find_spawn_point()
 		if not spot.is_finite():
 			continue
 		var enemy := ENEMY_SCENE.instantiate() as Enemy
+		enemy.tree_exiting.connect(_on_enemy_removed)
 		add_child(enemy)
 		enemy.global_position = spot
 		enemy.reset_physics_interpolation()
+		spawned += 1
+	return spawned
+
+
+func _on_enemy_removed() -> void:
+	_kills_needed = maxi(_kills_needed - 1, 0)
 
 
 ## Returns a random off-screen point inside the arena around the player,

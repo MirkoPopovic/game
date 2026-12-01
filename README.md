@@ -2,7 +2,7 @@
 
 Browser-based 3D top-down game built with Godot 4 (GDScript, GL Compatibility renderer).
 
-The current state is a minimal starting point: a capsule that you move with WASD while an isometric camera follows it, inside a 100×100 m grass arena closed off by marble walls (no obstacles inside for now). Waves of red capsule enemies spawn every few seconds at spots the camera can't see, and the waves grow over time. Enemies walk straight toward the player (no pathfinding yet). When one gets close it winds up (leans back and glows orange) and then lunges; the hit removes health, flashes the player and the screen red and knocks the player back. Getting out of range during the wind-up dodges the hit. The player automatically casts a homing fireball at the nearest enemy in range; it follows the enemy until it hits, and disappears if it runs into a wall. An enemy dies after 4 hits and gives XP. The top-left HUD shows a red health bar and, below it, a blue XP bar with the current level. At zero health the player falls over and a menu with a **Restart** button appears. The FPS and build version are in the top-right corner.
+The current state is a minimal starting point: a capsule that you move with WASD while an isometric camera follows it, inside a 100×100 m grass arena closed off by marble walls (no obstacles inside for now). Waves of red capsule enemies spawn at spots the camera can't see. A new wave comes only after 70% of the previous one has died, the waves grow over time, and at most 40 enemies are alive at once to keep the frame rate up. Enemies walk straight toward the player (no pathfinding yet). When one gets close it winds up (leans back and glows orange) and then lunges; the hit removes health, flashes the player and the screen red and knocks the player back. Getting out of range during the wind-up dodges the hit. The player automatically casts a homing fireball at the nearest enemy in range; it follows the enemy until it hits, and disappears if it runs into a wall. An enemy dies after 4 hits and gives XP. The top-left HUD shows a red health bar and, below it, a blue XP bar with the current level. At zero health the player falls over and a menu with a **Restart** button appears. The FPS and build version are in the top-right corner.
 
 The game is published to **GitHub Pages** automatically on every push to `main`.
 
@@ -47,7 +47,7 @@ You can tune movement and camera settings in the Inspector:
 | `Player` | `max_health`, `knockback_speed`, `first_level_xp`, `level_xp_growth` | 100, 7 m/s, 100 XP, ×1.25 per level |
 | `Enemy` (`entities/enemy/enemy.tscn`) | `speed`, `acceleration`, `stop_distance`, `max_health` | 3.5 m/s, 20 m/s², 1.5 m, 100 |
 | `Enemy` | `attack_damage`, `attack_range`, `attack_cooldown`, `windup_time`, `xp_reward` | 10, 2 m, 1.2 s, 0.35 s, 20 XP |
-| `Enemies` (spawner in `main.tscn`) | `wave_interval`, `start_wave_size`, `extra_enemy_every`, `max_wave_size`, `max_alive` | 4 s, 3, +1 per 20 s, 12, 60 |
+| `Enemies` (spawner in `main.tscn`) | `kill_share_for_next_wave`, `wave_delay`, `start_wave_size`, `extra_enemy_every`, `max_wave_size`, `max_alive` | 70%, 1.5 s, 3, +1 per 20 s, 12, 40 |
 | `Enemies` | `min_spawn_distance`, `max_spawn_distance`, `view_padding`, `arena_half_size` | 20 m, 45 m, 2 m, 48 m |
 | `Fireball` (`entities/fireball/fireball.tscn`) | `speed`, `damage`, `hit_radius`, `lifetime` | 14 m/s, 25, 0.6 m, 5 s |
 | `FollowCamera` | `pitch_degrees`, `yaw_degrees`, `distance`, `follow_sharpness` | 55°, 45°, 26 m, 8 |
