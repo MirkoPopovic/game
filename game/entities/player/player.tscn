@@ -4,7 +4,10 @@
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_player"]
+
 [sub_resource type="CapsuleMesh" id="CapsuleMesh_player"]
+material = SubResource("StandardMaterial3D_player")
 
 [node name="Player" type="CharacterBody3D" groups=["player"]]
 script = ExtResource("1_player")

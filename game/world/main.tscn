@@ -4,7 +4,9 @@
 [ext_resource type="Script" path="res://world/follow_camera.gd" id="2_camera"]
 [ext_resource type="Script" path="res://ui/debug_overlay.gd" id="3_debug"]
 [ext_resource type="PackedScene" path="res://world/arena.tscn" id="4_arena"]
-[ext_resource type="PackedScene" path="res://entities/enemy/enemy.tscn" id="5_enemy"]
+[ext_resource type="Script" path="res://world/enemy_spawner.gd" id="5_spawner"]
+[ext_resource type="PackedScene" path="res://ui/hud.tscn" id="6_hud"]
+[ext_resource type="PackedScene" path="res://ui/game_over_menu.tscn" id="7_game_over"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_main"]
 
@@ -30,18 +32,7 @@ shadow_enabled = true
 [node name="Player" parent="." instance=ExtResource("1_player")]
 
 [node name="Enemies" type="Node3D" parent="."]
-
-[node name="Enemy1" parent="Enemies" instance=ExtResource("5_enemy")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15, 0, -15)
-
-[node name="Enemy2" parent="Enemies" instance=ExtResource("5_enemy")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15, 0, -16)
-
-[node name="Enemy3" parent="Enemies" instance=ExtResource("5_enemy")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 0, 15)
-
-[node name="Enemy4" parent="Enemies" instance=ExtResource("5_enemy")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15, 0, 15)
+script = ExtResource("5_spawner")
 
 [node name="FollowCamera" type="Camera3D" parent="." node_paths=PackedStringArray("target")]
 fov = 45.0
@@ -52,7 +43,19 @@ target = NodePath("../Player")
 script = ExtResource("3_debug")
 
 [node name="Label" type="Label" parent="DebugOverlay"]
-offset_left = 8.0
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -308.0
 offset_top = 8.0
+offset_right = -8.0
+grow_horizontal = 0
 text = "FPS: 0
 Build: dev"
+horizontal_alignment = 2
+
+[node name="HUD" parent="." node_paths=PackedStringArray("player") instance=ExtResource("6_hud")]
+player = NodePath("../Player")
+
+[node name="GameOverMenu" parent="." node_paths=PackedStringArray("player") instance=ExtResource("7_game_over")]
+player = NodePath("../Player")

@@ -1,5 +1,5 @@
 extends CanvasLayer
-## Top-left debug readout: FPS and build version.
+## Top-right debug readout: FPS and build version.
 ## On web, the version comes from version.txt, which CI writes next to index.html.
 ## In the editor, or in a local export without that file, it shows "dev".
 
