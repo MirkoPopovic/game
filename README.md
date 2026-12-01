@@ -2,7 +2,7 @@
 
 Browser-based 3D top-down game built with Godot 4 (GDScript, GL Compatibility renderer).
 
-The current state is a minimal starting point: a capsule on a 40×40 m plane that you move with WASD while an isometric camera follows it. Orange 2 m boxes scattered around the map block the player, and red capsule enemies walk straight toward the player (no pathfinding yet, so they can get stuck behind boxes). A small label in the top-left corner shows the FPS and the build version.
+The current state is a minimal starting point: a capsule on a 40×40 m plane that you move with WASD while an isometric camera follows it. Orange 2 m boxes scattered around the map block the player, and red capsule enemies with health bars walk straight toward the player (no pathfinding yet, so they can get stuck behind boxes). The player automatically casts a homing fireball at the nearest enemy in range; it follows the enemy until it hits, and disappears if it runs into a box. An enemy dies after 4 hits. A small label in the top-left corner shows the FPS and the build version.
 
 The game is published to **GitHub Pages** automatically on every push to `main`.
 
@@ -13,7 +13,8 @@ The game is published to **GitHub Pages** automatically on every push to `main`.
 │   ├── project.godot
 │   ├── export_presets.cfg              # "Web" preset (committed on purpose)
 │   ├── entities/player/                # player.tscn, player.gd
-│   ├── entities/enemy/                 # enemy.tscn, enemy.gd (red capsule that chases the player)
+│   ├── entities/enemy/                 # enemy.tscn, enemy.gd (red capsule with health bar that chases the player)
+│   ├── entities/fireball/              # fireball.tscn, fireball.gd (homing projectile)
 │   ├── entities/obstacle/              # obstacle_box.tscn (orange 2 m box, static collider)
 │   ├── ui/debug_overlay.gd             # FPS + build version label
 │   └── world/                          # main.tscn (main scene), follow_camera.gd
@@ -40,8 +41,9 @@ You can tune movement and camera settings in the Inspector:
 
 | Node | Export | Default |
 |---|---|---|
-| `Player` | `speed`, `acceleration`, `deceleration` | 6 m/s, 40 m/s², 60 m/s² |
-| `Enemy` (`entities/enemy/enemy.tscn`) | `speed`, `acceleration`, `stop_distance` | 3.5 m/s, 20 m/s², 1.5 m |
+| `Player` | `speed`, `acceleration`, `deceleration`, `cast_interval`, `cast_range` | 6 m/s, 40 m/s², 60 m/s², 0.8 s, 15 m |
+| `Enemy` (`entities/enemy/enemy.tscn`) | `speed`, `acceleration`, `stop_distance`, `max_health` | 3.5 m/s, 20 m/s², 1.5 m, 100 |
+| `Fireball` (`entities/fireball/fireball.tscn`) | `speed`, `damage`, `hit_radius`, `lifetime` | 14 m/s, 25, 0.6 m, 5 s |
 | `FollowCamera` | `pitch_degrees`, `yaw_degrees`, `distance`, `follow_sharpness` | 55°, 45°, 26 m, 8 |
 
 The debug label shows `Build: dev` when you run in the editor, or in a local export that has no `version.txt`.
