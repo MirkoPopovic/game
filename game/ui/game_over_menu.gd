@@ -22,6 +22,8 @@ func _on_player_died() -> void:
 	await get_tree().create_timer(show_delay).timeout
 	_stats_label.text = "Level %d   •   %d kills" % [player.level, player.kills]
 	visible = true
+	# Free the mouse from the third-person camera so the button can be clicked.
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = true
 	_restart_button.grab_focus()
 

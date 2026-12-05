@@ -1,13 +1,17 @@
 class_name Player
 extends CharacterBody3D
 ## Player character: camera-relative WASD movement with acceleration and gravity.
-## Holding the left mouse button casts fireballs toward the mouse cursor.
+## Left mouse button swings the sword at enemies in front; right mouse button
+## casts a fireball toward the crosshair (the third-person camera's center).
 ## Enemies hit it and remove health; kills give XP, and enough XP raises the
 ## level. At zero health it falls over and stops moving and casting.
 ##
 ## Visuals come from `hero.glb` (the `Model` child): Idle and Run play while
-## moving, Attack_Cast plays on each cast and the fireball leaves the left hand
-## (`CastPoint`) at the moment the arm is thrown forward.
+## moving. Attack_Melee deals its damage when the swing passes the front, and
+## Attack_Cast releases the fireball from the left hand (`CastPoint`) at the
+## moment the arm is thrown forward. The player turns toward the crosshair for
+## every attack. Attacks only work while the camera has captured the mouse, so
+## the click that captures it doesn't also attack.
 
 signal health_changed(current: float, maximum: float)
 signal xp_changed(current: int, required: int, level: int)
@@ -22,8 +26,11 @@ const HIT_FLASH_COLOR := Color(1.0, 0.15, 0.15, 0.6)
 const ANIM_IDLE := &"Idle"
 const ANIM_RUN := &"Run"
 const ANIM_CAST := &"Attack_Cast"
+const ANIM_MELEE := &"Attack_Melee"
 ## Seconds into Attack_Cast (at normal speed) where the hand is thrown forward.
 const CAST_RELEASE_TIME: float = 0.46
+## Seconds into Attack_Melee (at normal speed) where the sword passes the front.
+const MELEE_HIT_TIME: float = 0.42
 ## Horizontal speed above which the Run animation plays, in m/s.
 const RUN_THRESHOLD: float = 0.5
 ## Cross-fade between animations, in seconds.
@@ -35,11 +42,21 @@ const ANIM_BLEND: float = 0.15
 @export var acceleration: float = 40.0
 ## How fast the player stops once input is released, in m/s².
 @export var deceleration: float = 60.0
-## Seconds between two fireballs while the attack button is held.
+## Seconds between two fireballs while the right mouse button is held.
 @export var cast_interval: float = 0.8
 ## Playback speed of the Attack_Cast animation. Higher means the fireball
 ## leaves the hand sooner after the click.
 @export var cast_anim_speed: float = 1.8
+## Seconds between two sword swings while the left mouse button is held.
+@export var melee_interval: float = 0.6
+## Playback speed of the Attack_Melee animation.
+@export var melee_anim_speed: float = 1.5
+## Health removed from each enemy the sword hits.
+@export var melee_damage: float = 40.0
+## The sword reaches enemies within this horizontal distance, in m.
+@export var melee_range: float = 2.6
+## Width of the swing in front of the player, in degrees.
+@export var melee_arc_degrees: float = 140.0
 ## How fast the model turns toward where it moves or aims (higher is snappier).
 @export var turn_speed: float = 14.0
 ## Starting (and maximum) health.
@@ -59,12 +76,15 @@ var xp_to_next_level: int
 var kills: int = 0
 
 var _cast_cooldown: float = 0.0
-## True while Attack_Cast is playing.
-var _casting: bool = false
-## Seconds until the fireball leaves the hand; negative once it has.
-var _release_left: float = -1.0
-## Seconds until Attack_Cast ends.
-var _cast_time_left: float = 0.0
+var _melee_cooldown: float = 0.0
+## The attack animation playing right now (empty when none is).
+var _attack_anim: StringName = &""
+## Seconds until the attack's effect (fireball or sword hit); negative once done.
+var _effect_left: float = -1.0
+## Seconds until the attack animation ends.
+var _attack_time_left: float = 0.0
+## Horizontal direction toward the crosshair when the attack started.
+var _attack_direction: Vector3 = Vector3.BACK
 var _flash_material: StandardMaterial3D
 var _flash_tween: Tween
 
@@ -108,7 +128,7 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 	if not is_dead():
-		_update_casting(delta)
+		_update_attacks(delta)
 		_update_facing(delta)
 		_update_animation()
 
@@ -160,59 +180,100 @@ func _flash() -> void:
 ## Freezes the animation and tips the model over onto its back.
 func _die() -> void:
 	died.emit()
-	_casting = false
+	_attack_anim = &""
 	_anim.pause()
 	var tween := create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS).set_parallel()
 	tween.tween_property(_model, "rotation:x", -PI * 0.5, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tween.tween_property(_model, "position:y", 0.15, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
 
-## Starts a cast when the attack button is held and the cooldown is ready,
-## then releases the fireball when the animation throws the hand forward.
-func _update_casting(delta: float) -> void:
+## Counts down the cooldowns, finishes the attack in progress (firing or
+## hitting at the right frame), and starts a new one when a mouse button is
+## held. The sword (left) wins if both are held.
+func _update_attacks(delta: float) -> void:
 	_cast_cooldown = maxf(_cast_cooldown - delta, 0.0)
+	_melee_cooldown = maxf(_melee_cooldown - delta, 0.0)
 
-	if _casting:
-		if _release_left >= 0.0:
-			_release_left -= delta
-			if _release_left < 0.0:
-				_spawn_fireball()
-		_cast_time_left -= delta
-		if _cast_time_left <= 0.0:
-			_casting = false
-
-	if _casting or _cast_cooldown > 0.0 or not Input.is_action_pressed(&"attack"):
+	if _attack_anim != &"":
+		if _effect_left >= 0.0:
+			_effect_left -= delta
+			if _effect_left < 0.0:
+				if _attack_anim == ANIM_CAST:
+					_spawn_fireball()
+				else:
+					_melee_hit()
+		_attack_time_left -= delta
+		if _attack_time_left <= 0.0:
+			_attack_anim = &""
 		return
-	var play_speed: float = maxf(cast_anim_speed, 0.01)
-	_casting = true
-	_cast_cooldown = cast_interval
-	_release_left = CAST_RELEASE_TIME / play_speed
-	_cast_time_left = _anim.get_animation(ANIM_CAST).length / play_speed
-	_anim.play(ANIM_CAST, ANIM_BLEND, play_speed)
+
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		return
+	if _melee_cooldown <= 0.0 and Input.is_action_pressed(&"melee"):
+		_melee_cooldown = melee_interval
+		_start_attack(ANIM_MELEE, melee_anim_speed, MELEE_HIT_TIME)
+	elif _cast_cooldown <= 0.0 and Input.is_action_pressed(&"cast"):
+		_cast_cooldown = cast_interval
+		_start_attack(ANIM_CAST, cast_anim_speed, CAST_RELEASE_TIME)
+
+
+func _start_attack(anim_name: StringName, anim_speed: float, effect_time: float) -> void:
+	var play_speed: float = maxf(anim_speed, 0.01)
+	_attack_anim = anim_name
+	_effect_left = effect_time / play_speed
+	_attack_time_left = _anim.get_animation(anim_name).length / play_speed
+	var aim: Vector3 = _view_forward()
+	aim.y = 0.0
+	if aim.length_squared() > 0.0001:
+		_attack_direction = aim.normalized()
+	# Snap to the target straight away so the swing or throw goes where the
+	# crosshair is, even if the player was running the other way.
+	_model.rotation.y = atan2(_attack_direction.x, _attack_direction.z)
+	_anim.play(anim_name, ANIM_BLEND, play_speed)
 
 
 func _spawn_fireball() -> void:
 	var origin: Vector3 = global_position + CAST_OFFSET
 	if _cast_point != null:
 		origin = _cast_point.global_position
-	var direction: Vector3 = _aim_direction(origin)
-	if direction == Vector3.ZERO:
-		direction = _model.global_basis.z
-		direction.y = 0.0
-		direction = direction.normalized()
+	var forward: Vector3 = _view_forward()
+	var direction: Vector3 = (_crosshair_point() - origin).normalized()
+	# Something between the camera and the hand (an enemy right behind the
+	# player, a point too close) would send it sideways or backward: then
+	# just fly where the camera looks.
+	if direction.dot(forward) < 0.3:
+		direction = forward
 	var fireball := FIREBALL_SCENE.instantiate() as Fireball
-	fireball.direction = direction
+	fireball.direction = direction.normalized()
 	get_parent().add_child(fireball)
 	fireball.global_position = origin
 	fireball.reset_physics_interpolation()
 
 
-## Turns the model (which faces +Z) toward the cursor while casting, otherwise
-## toward the direction of movement.
+## Damages every living enemy within `melee_range` and inside the swing's arc
+## around the attack direction.
+func _melee_hit() -> void:
+	var half_arc_cos: float = cos(deg_to_rad(melee_arc_degrees) * 0.5)
+	for node: Node in get_tree().get_nodes_in_group(&"enemy"):
+		var enemy := node as Enemy
+		if enemy == null or enemy.is_dead():
+			continue
+		var offset: Vector3 = enemy.global_position - global_position
+		offset.y = 0.0
+		var distance: float = offset.length()
+		if distance > melee_range:
+			continue
+		if distance > 0.3 and offset.normalized().dot(_attack_direction) < half_arc_cos:
+			continue
+		enemy.take_damage(melee_damage)
+
+
+## Keeps facing the attack direction during an attack, otherwise turns toward
+## the direction of movement. The model faces +Z.
 func _update_facing(delta: float) -> void:
 	var look := Vector3.ZERO
-	if _casting:
-		look = _aim_direction(global_position + CAST_OFFSET)
+	if _attack_anim != &"":
+		look = _attack_direction
 	else:
 		look = Vector3(velocity.x, 0.0, velocity.z)
 		if look.length() < RUN_THRESHOLD:
@@ -223,9 +284,9 @@ func _update_facing(delta: float) -> void:
 	_model.rotation.y = lerp_angle(_model.rotation.y, target_yaw, 1.0 - exp(-turn_speed * delta))
 
 
-## Plays Idle or Run, unless a cast is in progress.
+## Plays Idle or Run, unless an attack is in progress.
 func _update_animation() -> void:
-	if _casting:
+	if _attack_anim != &"":
 		return
 	var moving: bool = Vector2(velocity.x, velocity.z).length() > RUN_THRESHOLD
 	var wanted: StringName = ANIM_RUN if moving else ANIM_IDLE
@@ -233,23 +294,21 @@ func _update_animation() -> void:
 		_anim.play(wanted, ANIM_BLEND)
 
 
-## Horizontal direction from `origin` to the point under the mouse cursor,
-## taken on the flat plane at the cast height so fireballs fly level.
-## Returns zero if there is no camera or the cursor is on the player.
-func _aim_direction(origin: Vector3) -> Vector3:
+## Where the camera looks (or the model faces, without a camera).
+func _view_forward() -> Vector3:
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	if camera == null:
-		return Vector3.ZERO
-	var mouse: Vector2 = get_viewport().get_mouse_position()
-	var plane := Plane(Vector3.UP, origin.y)
-	var hit: Variant = plane.intersects_ray(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse))
-	if hit == null:
-		return Vector3.ZERO
-	var direction: Vector3 = (hit as Vector3) - origin
-	direction.y = 0.0
-	if direction.length_squared() < 0.0001:
-		return Vector3.ZERO
-	return direction.normalized()
+		return _model.global_basis.z
+	return -camera.global_basis.z
+
+
+## The world point under the camera's crosshair. Without a third-person
+## camera it falls back to a point straight ahead of the model.
+func _crosshair_point() -> Vector3:
+	var camera := get_viewport().get_camera_3d() as FollowCamera
+	if camera == null:
+		return global_position + CAST_OFFSET + _model.global_basis.z * 10.0
+	return camera.get_aim_point(100.0, [get_rid()])
 
 
 ## Rotates a 2D input vector by the active camera's yaw, so "up" always means

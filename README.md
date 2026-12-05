@@ -2,7 +2,7 @@
 
 Browser-based 3D top-down game built with Godot 4 (GDScript, GL Compatibility renderer).
 
-The current state is a minimal starting point: a low-poly hero (`hero.glb`, with Idle, Run and cast animations) that you move with WASD while an isometric camera follows it, inside a 100×100 m grass arena closed off by marble walls (no obstacles inside for now). Waves of red capsule enemies spawn at spots the camera can't see. A new wave comes only after 70% of the previous one has died, the waves grow over time, and at most 40 enemies are alive at once to keep the frame rate up. Enemies walk straight toward the player (no pathfinding yet). When one gets close it winds up (leans back and glows orange) and then lunges; the hit removes health, flashes the player and the screen red and knocks the player back. Getting out of range during the wind-up dodges the hit. Clicking (or holding) the left mouse button casts a fireball toward the mouse cursor; it flies straight, hits the first enemy in its way, and disappears if it runs into a wall. An enemy dies after 4 hits and gives XP. The top-left HUD shows a red health bar and, below it, a blue XP bar with the current level. At zero health the player falls over and a menu with a **Restart** button appears. The FPS and build version are in the top-right corner.
+The current state is a minimal starting point: a low-poly hero (`hero.glb`, with Idle, Run and cast animations) that you move with WASD while a third-person camera behind its shoulder follows it (turned with the mouse), inside a 100×100 m grass arena closed off by marble walls (no obstacles inside for now). Waves of red capsule enemies spawn at spots the camera can't see. A new wave comes only after 70% of the previous one has died, the waves grow over time, and at most 40 enemies are alive at once to keep the frame rate up. Enemies walk straight toward the player (no pathfinding yet). When one gets close it winds up (leans back and glows orange) and then lunges; the hit removes health, flashes the player and the screen red and knocks the player back. Getting out of range during the wind-up dodges the hit. The left mouse button swings the sword at enemies in front of the player; the right mouse button casts a fireball toward the crosshair, which flies straight, hits the first enemy in its way, and disappears if it runs into a wall. An enemy dies after 4 hits and gives XP. The top-left HUD shows a red health bar and, below it, a blue XP bar with the current level. At zero health the player falls over and a menu with a **Restart** button appears. The FPS and build version are in the top-right corner.
 
 The game is published to **GitHub Pages** automatically on every push to `main`.
 
@@ -19,7 +19,7 @@ The game is published to **GitHub Pages** automatically on every push to `main`.
 │   ├── ui/debug_overlay.gd             # FPS + build version label (top-right)
 │   ├── ui/hud.tscn, hud.gd             # Health + XP bars (top-left), red damage flash
 │   ├── ui/game_over_menu.tscn, .gd     # Death screen with Restart (pauses the game)
-│   └── world/                          # main.tscn (main scene), arena.tscn (grass ground + marble walls), enemy_spawner.gd, follow_camera.gd
+│   └── world/                          # main.tscn (main scene), arena.tscn (grass ground + marble walls), enemy_spawner.gd, follow_camera.gd (third-person camera + crosshair)
 ├── infra/nginx/game.conf               # Not used yet: for a later droplet deployment
 ├── .godot-version                      # Exact Godot version used locally and in CI
 └── README.md
@@ -37,7 +37,7 @@ When you upgrade Godot, change `.godot-version` (just `4.x.y`, without `-stable`
 1. Start Godot, click **Import**, and select `game/project.godot`.
 2. Press **F5** (Play) to run the main scene (`world/main.tscn`).
 
-Controls: **W A S D** or the **arrow keys** move the player relative to the camera. The keys are bound to the `move_up`, `move_down`, `move_left` and `move_right` actions under *Project Settings → Input Map*. They use physical key positions, so they also work on AZERTY and other layouts. The **left mouse button** (`attack` action) casts a fireball toward the cursor; hold it to keep casting every `cast_interval` seconds.
+Controls: **W A S D** or the **arrow keys** move the player relative to the camera. The keys are bound to the `move_up`, `move_down`, `move_left` and `move_right` actions under *Project Settings → Input Map*. They use physical key positions, so they also work on AZERTY and other layouts. **Click the game once** to capture the mouse; then the mouse turns the camera and **Esc** frees the cursor again. The **left mouse button** (`melee` action) swings the sword and the **right mouse button** (`cast` action) casts a fireball toward the crosshair; hold either to keep attacking. Attacks only work while the mouse is captured, so the click that captures it doesn't also attack.
 
 You can tune movement and camera settings in the Inspector:
 
@@ -45,13 +45,15 @@ You can tune movement and camera settings in the Inspector:
 |---|---|---|
 | `Player` | `speed`, `acceleration`, `deceleration`, `cast_interval` | 6 m/s, 40 m/s², 60 m/s², 0.8 s |
 | `Player` | `cast_anim_speed`, `turn_speed` | ×1.8, 14 |
+| `Player` | `melee_interval`, `melee_anim_speed`, `melee_damage`, `melee_range`, `melee_arc_degrees` | 0.6 s, ×1.5, 40, 2.6 m, 140° |
 | `Player` | `max_health`, `knockback_speed`, `first_level_xp`, `level_xp_growth` | 100, 7 m/s, 100 XP, ×1.25 per level |
 | `Enemy` (`entities/enemy/enemy.tscn`) | `speed`, `acceleration`, `stop_distance`, `max_health` | 3.5 m/s, 20 m/s², 1.5 m, 100 |
 | `Enemy` | `attack_damage`, `attack_range`, `attack_cooldown`, `windup_time`, `xp_reward` | 10, 2 m, 1.2 s, 0.35 s, 20 XP |
 | `Enemies` (spawner in `main.tscn`) | `kill_share_for_next_wave`, `wave_delay`, `start_wave_size`, `extra_enemy_every`, `max_wave_size`, `max_alive` | 70%, 1.5 s, 3, +1 per 20 s, 12, 40 |
 | `Enemies` | `min_spawn_distance`, `max_spawn_distance`, `view_padding`, `arena_half_size` | 20 m, 45 m, 2 m, 48 m |
 | `Fireball` (`entities/fireball/fireball.tscn`) | `speed`, `damage`, `hit_radius`, `lifetime` | 14 m/s, 25, 0.6 m, 5 s |
-| `FollowCamera` | `pitch_degrees`, `yaw_degrees`, `distance`, `follow_sharpness` | 55°, 45°, 26 m, 8 |
+| `FollowCamera` | `distance`, `pivot_height`, `shoulder_offset`, `mouse_sensitivity` | 4.5 m, 1.6 m, 0.6 m, 0.15°/px |
+| `FollowCamera` | `pitch_degrees`, `min_pitch_degrees`, `max_pitch_degrees`, `wall_margin` | 15°, −30°, 60°, 0.3 m |
 
 The debug label shows `Build: dev` when you run in the editor, or in a local export that has no `version.txt`.
 
