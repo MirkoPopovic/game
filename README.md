@@ -2,7 +2,7 @@
 
 Browser-based 3D top-down game built with Godot 4 (GDScript, GL Compatibility renderer).
 
-The current state is a minimal starting point: a capsule that you move with WASD while an isometric camera follows it, inside a 100×100 m grass arena closed off by marble walls (no obstacles inside for now). Waves of red capsule enemies spawn at spots the camera can't see. A new wave comes only after 70% of the previous one has died, the waves grow over time, and at most 40 enemies are alive at once to keep the frame rate up. Enemies walk straight toward the player (no pathfinding yet). When one gets close it winds up (leans back and glows orange) and then lunges; the hit removes health, flashes the player and the screen red and knocks the player back. Getting out of range during the wind-up dodges the hit. The player automatically casts a homing fireball at the nearest enemy in range; it follows the enemy until it hits, and disappears if it runs into a wall. An enemy dies after 4 hits and gives XP. The top-left HUD shows a red health bar and, below it, a blue XP bar with the current level. At zero health the player falls over and a menu with a **Restart** button appears. The FPS and build version are in the top-right corner.
+The current state is a minimal starting point: a low-poly hero (`hero.glb`, with Idle, Run and cast animations) that you move with WASD while an isometric camera follows it, inside a 100×100 m grass arena closed off by marble walls (no obstacles inside for now). Waves of red capsule enemies spawn at spots the camera can't see. A new wave comes only after 70% of the previous one has died, the waves grow over time, and at most 40 enemies are alive at once to keep the frame rate up. Enemies walk straight toward the player (no pathfinding yet). When one gets close it winds up (leans back and glows orange) and then lunges; the hit removes health, flashes the player and the screen red and knocks the player back. Getting out of range during the wind-up dodges the hit. Clicking (or holding) the left mouse button casts a fireball toward the mouse cursor; it flies straight, hits the first enemy in its way, and disappears if it runs into a wall. An enemy dies after 4 hits and gives XP. The top-left HUD shows a red health bar and, below it, a blue XP bar with the current level. At zero health the player falls over and a menu with a **Restart** button appears. The FPS and build version are in the top-right corner.
 
 The game is published to **GitHub Pages** automatically on every push to `main`.
 
@@ -12,9 +12,9 @@ The game is published to **GitHub Pages** automatically on every push to `main`.
 ├── game/                               # Godot project root
 │   ├── project.godot
 │   ├── export_presets.cfg              # "Web" preset (committed on purpose)
-│   ├── entities/player/                # player.tscn, player.gd
+│   ├── entities/player/                # player.tscn, player.gd, hero.glb (model + animations)
 │   ├── entities/enemy/                 # enemy.tscn, enemy.gd (red capsule with health bar that chases and attacks the player)
-│   ├── entities/fireball/              # fireball.tscn, fireball.gd (homing projectile)
+│   ├── entities/fireball/              # fireball.tscn, fireball.gd (straight-flying projectile aimed with the mouse)
 │   ├── entities/obstacle/              # obstacle_box.tscn (orange 2 m box, static collider; not placed in the map right now)
 │   ├── ui/debug_overlay.gd             # FPS + build version label (top-right)
 │   ├── ui/hud.tscn, hud.gd             # Health + XP bars (top-left), red damage flash
@@ -37,13 +37,14 @@ When you upgrade Godot, change `.godot-version` (just `4.x.y`, without `-stable`
 1. Start Godot, click **Import**, and select `game/project.godot`.
 2. Press **F5** (Play) to run the main scene (`world/main.tscn`).
 
-Controls: **W A S D** or the **arrow keys** move the player relative to the camera. The keys are bound to the `move_up`, `move_down`, `move_left` and `move_right` actions under *Project Settings → Input Map*. They use physical key positions, so they also work on AZERTY and other layouts.
+Controls: **W A S D** or the **arrow keys** move the player relative to the camera. The keys are bound to the `move_up`, `move_down`, `move_left` and `move_right` actions under *Project Settings → Input Map*. They use physical key positions, so they also work on AZERTY and other layouts. The **left mouse button** (`attack` action) casts a fireball toward the cursor; hold it to keep casting every `cast_interval` seconds.
 
 You can tune movement and camera settings in the Inspector:
 
 | Node | Export | Default |
 |---|---|---|
-| `Player` | `speed`, `acceleration`, `deceleration`, `cast_interval`, `cast_range` | 6 m/s, 40 m/s², 60 m/s², 0.8 s, 15 m |
+| `Player` | `speed`, `acceleration`, `deceleration`, `cast_interval` | 6 m/s, 40 m/s², 60 m/s², 0.8 s |
+| `Player` | `cast_anim_speed`, `turn_speed` | ×1.8, 14 |
 | `Player` | `max_health`, `knockback_speed`, `first_level_xp`, `level_xp_growth` | 100, 7 m/s, 100 XP, ×1.25 per level |
 | `Enemy` (`entities/enemy/enemy.tscn`) | `speed`, `acceleration`, `stop_distance`, `max_health` | 3.5 m/s, 20 m/s², 1.5 m, 100 |
 | `Enemy` | `attack_damage`, `attack_range`, `attack_cooldown`, `windup_time`, `xp_reward` | 10, 2 m, 1.2 s, 0.35 s, 20 XP |

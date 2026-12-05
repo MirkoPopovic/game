@@ -1,21 +1,21 @@
 class_name Fireball
 extends Node3D
-## Homing projectile: flies toward its target enemy every physics tick until
-## it hits. If the target dies on the way, it switches to the nearest living
-## enemy; with none left, it disappears. It also disappears when it runs into
-## an obstacle (or the ground), and it damages any enemy that gets in its way.
+## Straight-flying projectile: moves along `direction` every physics tick.
+## The first enemy in its way takes the damage; anything else (a wall, an
+## obstacle, the ground) just stops it. It disappears after `lifetime`.
 
 ## Flight speed, in m/s.
 @export var speed: float = 14.0
 ## Health removed from the enemy on hit.
 @export var damage: float = 25.0
-## Counts as a hit within this distance of the enemy's aim point, in m.
+## An enemy whose aim point passes within this distance counts as hit, in m.
+## Makes aiming forgiving, since the collision ray itself is infinitely thin.
 @export var hit_radius: float = 0.6
 ## Safety limit: the fireball is removed after this many seconds.
 @export var lifetime: float = 5.0
 
-## The enemy to chase. Set by whoever spawns the fireball.
-var target: Enemy
+## Normalized flight direction. Set by whoever spawns the fireball.
+var direction: Vector3 = Vector3.FORWARD
 
 var _time_left: float
 ## Bodies the collision ray ignores (the player who cast it).
@@ -35,24 +35,36 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 		return
 
-	if not is_instance_valid(target) or target.is_dead():
-		target = Enemy.find_nearest(get_tree(), global_position)
-		if target == null:
-			queue_free()
-			return
+	var next_position: Vector3 = global_position + direction * speed * delta
 
-	var aim: Vector3 = target.get_aim_point()
-	var step: float = speed * delta
-	if global_position.distance_to(aim) <= hit_radius + step:
-		target.take_damage(damage)
+	var enemy: Enemy = _enemy_near_segment(global_position, next_position)
+	if enemy != null:
+		enemy.take_damage(damage)
 		queue_free()
 		return
 
-	var next_position: Vector3 = global_position.move_toward(aim, step)
 	if _check_collision(next_position):
 		queue_free()
 		return
 	global_position = next_position
+
+
+## Returns the living enemy whose aim point is closest to this tick's
+## movement segment, if it is within `hit_radius`.
+func _enemy_near_segment(from: Vector3, to: Vector3) -> Enemy:
+	var best: Enemy = null
+	var best_distance: float = hit_radius
+	for node: Node in get_tree().get_nodes_in_group(&"enemy"):
+		var enemy := node as Enemy
+		if enemy == null or enemy.is_dead():
+			continue
+		var aim: Vector3 = enemy.get_aim_point()
+		var closest: Vector3 = Geometry3D.get_closest_point_to_segment(aim, from, to)
+		var distance: float = closest.distance_to(aim)
+		if distance <= best_distance:
+			best_distance = distance
+			best = enemy
+	return best
 
 
 ## Casts a ray along this tick's movement. Returns true if something was hit:

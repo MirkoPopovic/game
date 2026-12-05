@@ -1,13 +1,9 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://entities/player/player.gd" id="1_player"]
+[ext_resource type="PackedScene" path="res://entities/player/hero.glb" id="2_hero"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_player"]
-
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_player"]
-material = SubResource("StandardMaterial3D_player")
 
 [node name="Player" type="CharacterBody3D" groups=["player"]]
 script = ExtResource("1_player")
@@ -16,6 +12,4 @@ script = ExtResource("1_player")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
 shape = SubResource("CapsuleShape3D_player")
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
-mesh = SubResource("CapsuleMesh_player")
+[node name="Model" parent="." instance=ExtResource("2_hero")]
