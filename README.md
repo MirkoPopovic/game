@@ -2,7 +2,12 @@
 
 Browser-based 3D top-down game built with Godot 4 (GDScript, GL Compatibility renderer).
 
-The current state is a minimal starting point: a low-poly hero (`hero.glb`, with Idle, Run and cast animations) that you move with WASD while a third-person camera behind its shoulder follows it (turned with the mouse), inside a 100×100 m grass arena closed off by marble walls (no obstacles inside for now). Waves of red capsule enemies spawn at spots the camera can't see. A new wave comes only after 70% of the previous one has died, the waves grow over time, and at most 40 enemies are alive at once to keep the frame rate up. Enemies walk straight toward the player (no pathfinding yet). When one gets close it winds up (leans back and glows orange) and then lunges; the hit removes health, flashes the player and the screen red and knocks the player back. Getting out of range during the wind-up dodges the hit. The left mouse button swings the sword at enemies in front of the player; the right mouse button casts a fireball toward the crosshair, which flies straight, hits the first enemy in its way, and disappears if it runs into a wall. An enemy dies after 4 hits and gives XP. The top-left HUD shows a red health bar and, below it, a blue XP bar with the current level. At zero health the player falls over and a menu with a **Restart** button appears. The FPS and build version are in the top-right corner.
+The current state is a minimal starting point: a low-poly hero (`hero.glb`, with Idle, Run and cast animations) that you move with WASD while a third-person camera behind its shoulder follows it (turned with the mouse), inside a 100×100 m grass arena closed off by marble walls (no obstacles inside for now). Waves of enemies spawn at spots the camera can't see. A new wave comes only after 70% of the previous one has died, the waves grow over time, and at most 40 enemies are alive at once to keep the frame rate up. Enemies walk straight toward the player (no pathfinding yet). There are two kinds:
+
+- **Brute** (melee, green orc with a club): when it gets close it winds up (glows orange) and slams; the hit removes health, flashes the player and the screen red and knocks the player back. Getting out of range during the wind-up dodges the hit.
+- **Cultist** (ranged, purple robe with a staff, from 15 s into the run, about 1 in 4 enemies): walks in until it is about 11 m away and can see the player, then stands still and casts purple bolts at where the player is. The bolts fly straight, so moving sideways dodges them; walls stop them.
+
+Both play a Death animation when killed and give XP. The left mouse button swings the sword at enemies in front of the player; the right mouse button casts a fireball toward the crosshair, which flies straight, hits the first enemy in its way, and disappears if it runs into a wall. An enemy dies after 4 hits and gives XP. The top-left HUD shows a red health bar and, below it, a blue XP bar with the current level. At zero health the player falls over and a menu with a **Restart** button appears. The FPS and build version are in the top-right corner.
 
 The game is published to **GitHub Pages** automatically on every push to `main`.
 
@@ -13,7 +18,8 @@ The game is published to **GitHub Pages** automatically on every push to `main`.
 │   ├── project.godot
 │   ├── export_presets.cfg              # "Web" preset (committed on purpose)
 │   ├── entities/player/                # player.tscn, player.gd, hero.glb (model + animations)
-│   ├── entities/enemy/                 # enemy.tscn, enemy.gd (red capsule with health bar that chases and attacks the player)
+│   ├── entities/enemy/                 # enemy.tscn, enemy.gd, brute.glb (melee enemy; enemy.gd is also the base class for other enemies)
+│   ├── entities/enemy_ranged/          # ranged_enemy.tscn, ranged_enemy.gd, cultist.glb, spell_bolt.tscn/.gd (ranged enemy and its projectile)
 │   ├── entities/fireball/              # fireball.tscn, fireball.gd (straight-flying projectile aimed with the mouse)
 │   ├── entities/obstacle/              # obstacle_box.tscn (orange 2 m box, static collider; not placed in the map right now)
 │   ├── ui/debug_overlay.gd             # FPS + build version label (top-right)
@@ -47,10 +53,13 @@ You can tune movement and camera settings in the Inspector:
 | `Player` | `cast_anim_speed`, `turn_speed` | ×1.8, 14 |
 | `Player` | `melee_interval`, `melee_anim_speed`, `melee_damage`, `melee_range`, `melee_arc_degrees` | 0.6 s, ×1.5, 40, 2.6 m, 140° |
 | `Player` | `max_health`, `knockback_speed`, `first_level_xp`, `level_xp_growth` | 100, 7 m/s, 100 XP, ×1.25 per level |
-| `Enemy` (`entities/enemy/enemy.tscn`) | `speed`, `acceleration`, `stop_distance`, `max_health` | 3.5 m/s, 20 m/s², 1.5 m, 100 |
-| `Enemy` | `attack_damage`, `attack_range`, `attack_cooldown`, `windup_time`, `xp_reward` | 10, 2 m, 1.2 s, 0.35 s, 20 XP |
+| `Enemy` (brute, `entities/enemy/enemy.tscn`) | `speed`, `acceleration`, `stop_distance`, `max_health` | 3.5 m/s, 20 m/s², 1.5 m, 100 |
+| `Enemy` | `attack_damage`, `attack_range`, `attack_cooldown`, `attack_hit_time`, `xp_reward` | 10, 2 m, 1.2 s, 0.46 s, 20 XP |
+| `RangedEnemy` (cultist, `entities/enemy_ranged/ranged_enemy.tscn`) | `speed`, `max_health`, `attack_range`, `preferred_distance` | 3 m/s, 70, 14 m, 11 m |
+| `RangedEnemy` | `attack_damage`, `attack_cooldown`, `attack_hit_time`, `bolt_speed`, `xp_reward` | 8, 2.2 s, 0.58 s, 11 m/s, 30 XP |
 | `Enemies` (spawner in `main.tscn`) | `kill_share_for_next_wave`, `wave_delay`, `start_wave_size`, `extra_enemy_every`, `max_wave_size`, `max_alive` | 70%, 1.5 s, 3, +1 per 20 s, 12, 40 |
 | `Enemies` | `min_spawn_distance`, `max_spawn_distance`, `view_padding`, `arena_half_size` | 20 m, 45 m, 2 m, 48 m |
+| `Enemies` | `ranged_start_time`, `ranged_chance` | 15 s, 25% |
 | `Fireball` (`entities/fireball/fireball.tscn`) | `speed`, `damage`, `hit_radius`, `lifetime` | 14 m/s, 25, 0.6 m, 5 s |
 | `FollowCamera` | `distance`, `pivot_height`, `shoulder_offset`, `mouse_sensitivity` | 4.5 m, 1.6 m, 0.6 m, 0.15°/px |
 | `FollowCamera` | `pitch_degrees`, `min_pitch_degrees`, `max_pitch_degrees`, `wall_margin` | 15°, −30°, 60°, 0.3 m |

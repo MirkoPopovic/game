@@ -1,0 +1,43 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://entities/enemy_ranged/spell_bolt.gd" id="1_bolt"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_bolt"]
+shading_mode = 0
+albedo_color = Color(0.78, 0.45, 1, 1)
+
+[sub_resource type="SphereMesh" id="SphereMesh_bolt"]
+material = SubResource("StandardMaterial3D_bolt")
+radius = 0.2
+height = 0.4
+radial_segments = 12
+rings = 6
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_bolt_glow"]
+shading_mode = 0
+transparency = 1
+blend_mode = 1
+albedo_color = Color(0.6, 0.2, 1, 0.45)
+
+[sub_resource type="SphereMesh" id="SphereMesh_bolt_glow"]
+material = SubResource("StandardMaterial3D_bolt_glow")
+radius = 0.36
+height = 0.72
+radial_segments = 12
+rings = 6
+
+[node name="SpellBolt" type="Node3D"]
+script = ExtResource("1_bolt")
+
+[node name="Core" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+mesh = SubResource("SphereMesh_bolt")
+
+[node name="Glow" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+mesh = SubResource("SphereMesh_bolt_glow")
+
+[node name="OmniLight3D" type="OmniLight3D" parent="."]
+light_color = Color(0.65, 0.3, 1, 1)
+light_energy = 1.5
+omni_range = 3.0

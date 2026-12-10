@@ -6,8 +6,11 @@ extends Node3D
 ## keep the frame rate up. Waves grow over time. Each enemy appears at a random
 ## spot around the player that the camera cannot currently see, so enemies
 ## never pop in on screen. Spawning stops when the player dies.
+## After `ranged_start_time`, each enemy has a `ranged_chance` of being a
+## ranged cultist instead of a melee brute.
 
 const ENEMY_SCENE: PackedScene = preload("res://entities/enemy/enemy.tscn")
+const RANGED_ENEMY_SCENE: PackedScene = preload("res://entities/enemy_ranged/ranged_enemy.tscn")
 ## Random spots tried per enemy before giving up on it for this wave.
 const SPAWN_ATTEMPTS: int = 30
 ## Height of the box checked against the camera view (enemy + health bar), in m.
@@ -30,6 +33,10 @@ const RETRY_DELAY: float = 1.0
 @export var max_wave_size: int = 12
 ## Hard limit on living enemies; a wave is cut short to stay under it.
 @export var max_alive: int = 40
+## Seconds into the run before ranged enemies start to appear.
+@export var ranged_start_time: float = 15.0
+## Share of spawned enemies that are ranged, once they appear (0.25 = 25%).
+@export_range(0.0, 1.0) var ranged_chance: float = 0.25
 ## Enemies spawn within this distance of the center on X and Z (inside the walls), in m.
 @export var arena_half_size: float = 48.0
 ## Distance range from the player where enemies may spawn, in m.
@@ -79,16 +86,21 @@ func _spawn_wave() -> int:
 		var spot: Vector3 = _find_spawn_point()
 		if not spot.is_finite():
 			continue
-		var enemy := ENEMY_SCENE.instantiate() as Enemy
-		enemy.tree_exiting.connect(_on_enemy_removed)
+		var scene: PackedScene = ENEMY_SCENE
+		if _elapsed >= ranged_start_time and randf() < ranged_chance:
+			scene = RANGED_ENEMY_SCENE
+		var enemy := scene.instantiate() as Enemy
+		enemy.died.connect(_on_enemy_died)
+		# Place it before it enters the tree: added at the arena center first,
+		# it could overlap the player for a tick and carry them along.
+		enemy.transform = Transform3D(Basis.IDENTITY, to_local(spot))
 		add_child(enemy)
-		enemy.global_position = spot
 		enemy.reset_physics_interpolation()
 		spawned += 1
 	return spawned
 
 
-func _on_enemy_removed() -> void:
+func _on_enemy_died() -> void:
 	_kills_needed = maxi(_kills_needed - 1, 0)
 
 

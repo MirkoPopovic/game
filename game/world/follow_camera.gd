@@ -21,8 +21,9 @@ extends Camera3D
 ## Lowest and highest tilt the mouse can reach, in degrees (positive looks down).
 @export var min_pitch_degrees: float = -30.0
 @export var max_pitch_degrees: float = 60.0
-## Starting rotation around the vertical axis, in degrees.
-@export_range(-180.0, 180.0) var yaw_degrees: float = 0.0
+## Starting rotation around the vertical axis, in degrees. 180 puts the
+## camera behind the hero model, which faces +Z.
+@export_range(-180.0, 180.0) var yaw_degrees: float = 180.0
 ## How far the camera stays in front of a wall that blocks it, in m.
 @export var wall_margin: float = 0.3
 
