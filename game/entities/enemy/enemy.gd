@@ -7,7 +7,7 @@ extends CharacterBody3D
 ## starts a fight (see CombatManager), and its whole group joins.
 ##
 ## In combat it acts only on its turn (`take_turn`): it walks up to
-## `move_range` meters toward the player, then attacks if they are within
+## `move_range` meters toward the player along a path around obstacles, then attacks if they are within
 ## `attack_range`. An attack is a d20 + `attack_bonus` roll against the
 ## player's armor class; a hit deals `damage` (dice notation, e.g. "1d10+2").
 ##
@@ -62,7 +62,8 @@ var _target: Player
 var _combat: CombatManager
 var _attacking: bool = false
 var _moving: bool = false
-var _move_goal: Vector3
+var _path: PackedVector3Array = PackedVector3Array()
+var _path_index: int = 0
 var _look_at: Vector3 = Vector3.ZERO
 var _sight_timer: float = 0.0
 var _hovered: bool = false
@@ -109,11 +110,14 @@ func _physics_process(delta: float) -> void:
 
 	var target_velocity := Vector3.ZERO
 	if _moving:
-		var to_goal: Vector3 = _move_goal - global_position
-		to_goal.y = 0.0
-		if to_goal.length() > 0.1:
-			target_velocity = to_goal.normalized() * minf(speed, to_goal.length() / delta)
-			_look_at = to_goal
+		while _path_index < _path.size():
+			var to_point: Vector3 = _path[_path_index] - global_position
+			to_point.y = 0.0
+			if to_point.length() > 0.25:
+				target_velocity = to_point.normalized() * minf(speed, to_point.length() / delta)
+				_look_at = to_point
+				break
+			_path_index += 1
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(target_velocity, 30.0 * delta)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
@@ -214,23 +218,24 @@ func _attack(target: Player) -> void:
 	_attacking = false
 
 
-## Walks straight toward the target, at most `move_range` meters, stopping at
-## `_stop_distance`. Returns when it arrives or gets stuck.
+## Walks along a path toward the target, at most `move_range` meters, and
+## stops once it is `_stop_distance` away. Returns when it stops or gets stuck.
 func _move_toward(target: Player) -> void:
-	var to_target: Vector3 = target.global_position - global_position
-	to_target.y = 0.0
-	var walk: float = minf(move_range, to_target.length() - _stop_distance())
-	if walk <= 0.05:
+	if _horizontal_distance(target.global_position) <= _stop_distance():
 		return
-	_move_goal = global_position + to_target.normalized() * walk
+	_path = _combat.find_path(global_position, target.global_position)
+	_path_index = 1
 	_moving = true
-	var time_left: float = walk / speed + 1.0
+	var walked: float = 0.0
+	var time_left: float = move_range / speed + 1.0
+	var last: Vector3 = global_position
 	while time_left > 0.0 and not is_dead():
 		await get_tree().physics_frame
 		time_left -= get_physics_process_delta_time()
-		var left: Vector3 = _move_goal - global_position
-		left.y = 0.0
-		if left.length() <= 0.1:
+		walked += Vector2(global_position.x - last.x, global_position.z - last.z).length()
+		last = global_position
+		if walked >= move_range or _path_index >= _path.size() \
+				or _horizontal_distance(target.global_position) <= _stop_distance():
 			break
 	_moving = false
 

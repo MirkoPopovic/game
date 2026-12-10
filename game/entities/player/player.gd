@@ -2,11 +2,13 @@ class_name Player
 extends CharacterBody3D
 ## Player character.
 ##
-## Moving: right-click the ground to walk there (WASD also works). Outside
-## combat movement is free and real-time. Combat is turn-based (see
-## CombatManager): on the player's turn they can walk up to `move_range`
-## meters (a blue ring shows what is left; hovering the ground previews the
-## path and its length) and take one action.
+## Moving: right-click the ground to walk there (WASD also works). The
+## player follows a path on the navigation mesh, around obstacles; the path
+## and the destination are drawn on the ground while walking. Outside combat
+## movement is free and real-time. Combat is turn-based (see CombatManager):
+## on the player's turn they can walk up to `move_range` meters (a blue ring
+## shows what is left; hovering the ground previews the path, blue as far as
+## it can be walked this turn and red beyond) and take one action.
 ##
 ## Attacking: choose an attack in the action bar (or press 1 / 2), then
 ## left-click an enemy. The sword reaches `melee_range`; the fireball reaches
@@ -96,6 +98,9 @@ var action_left: bool = false
 var selected_attack: int = NO_ATTACK
 ## Path preview on the player's turn: {"visible": bool, "distance": float, "reachable": bool}.
 var move_preview: Dictionary = {"visible": false, "distance": 0.0, "reachable": true}
+## The attack button the mouse is over in the HUD (an Attack value), or
+## NO_ATTACK. Set by the HUD; only used to preview the action's cost.
+var hovered_attack: int = NO_ATTACK
 
 var _attack_anim: StringName = &""
 var _attack_direction: Vector3 = Vector3.BACK
@@ -110,7 +115,12 @@ var _path_line: MeshInstance3D
 var _path_mesh: ImmediateMesh
 var _path_material: StandardMaterial3D
 var _has_move_target: bool = false
-var _move_target: Vector3
+## Waypoints of the path being walked, and the index of the next one.
+var _path: PackedVector3Array = PackedVector3Array()
+var _path_index: int = 0
+var _preview_path: PackedVector3Array = PackedVector3Array()
+var _preview_goal: Vector3 = Vector3(INF, INF, INF)
+var _marker: MeshInstance3D
 var _mouse_ground: Vector3
 var _mouse_on_ground: bool = false
 
@@ -156,13 +166,7 @@ func _physics_process(delta: float) -> void:
 			_has_move_target = false
 			direction = _camera_relative(input)
 		elif _has_move_target:
-			var to_target: Vector3 = _move_target - global_position
-			to_target.y = 0.0
-			if to_target.length() <= 0.15:
-				_has_move_target = false
-			else:
-				# Slow down over the last stretch so it stops on the spot.
-				direction = to_target.normalized() * minf(1.0, to_target.length() / 0.6)
+			direction = _path_direction()
 	else:
 		_has_move_target = false
 	var target_velocity: Vector3 = direction * speed
@@ -212,9 +216,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif hovered_enemy != null and _combat != null:
 			_combat.notify("Choose an attack first: the buttons below, or 1 / 2")
 	elif event.is_action_pressed(&"move_to"):
-		if _mouse_on_ground and hovered_enemy == null:
-			_move_target = _mouse_ground
-			_has_move_target = true
+		if _mouse_on_ground and hovered_enemy == null and _combat != null:
+			if in_combat and not my_turn:
+				_notify("Wait for your turn")
+			else:
+				walk_to(_mouse_ground)
 	elif event.is_action_pressed(&"ui_cancel"):
 		select_attack(NO_ATTACK)
 	elif event.is_action_pressed(&"end_turn"):
@@ -228,6 +234,22 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 # ---------------------------------------------------------------- combat API
+
+## Starts walking to `point` along a path around obstacles.
+func walk_to(point: Vector3) -> void:
+	_path = _combat.find_path(global_position, point)
+	_path_index = 1
+	_has_move_target = _path.size() >= 2
+
+
+## Meters of movement the current walk or the hovered path would use, for
+## the HUD (0 when there is none). Capped at what is left on this turn.
+func pending_move_cost() -> float:
+	if _has_move_target:
+		return minf(_remaining_path_length(), move_left)
+	if move_preview["visible"]:
+		return minf(float(move_preview["distance"]), move_left)
+	return 0.0
 
 ## Chooses an attack in the action bar; choosing the same one again cancels it.
 func select_attack(kind: int) -> void:
@@ -473,34 +495,89 @@ func _update_mouse() -> void:
 			found.set_hovered(true)
 
 
-## On the player's turn, a line from the player to the ground under the
-## cursor: blue if it can be walked this turn, red if it is too far.
+## Direction toward the next waypoint (slowing down at the last one so the
+## player stops on the spot); advances waypoints as they are reached.
+func _path_direction() -> Vector3:
+	while _path_index < _path.size():
+		var to_point: Vector3 = _path[_path_index] - global_position
+		to_point.y = 0.0
+		var last: bool = _path_index == _path.size() - 1
+		if to_point.length() > (0.15 if last else 0.35):
+			if last:
+				return to_point.normalized() * minf(1.0, to_point.length() / 0.6)
+			return to_point.normalized()
+		_path_index += 1
+	_has_move_target = false
+	return Vector3.ZERO
+
+
+## The rest of the path being walked, starting at the player.
+func _remaining_path() -> PackedVector3Array:
+	var rest := PackedVector3Array([global_position])
+	for i: int in range(_path_index, _path.size()):
+		rest.append(_path[i])
+	return rest
+
+
+func _remaining_path_length() -> float:
+	return CombatManager.path_length(_remaining_path()) if _has_move_target else 0.0
+
+
+## Draws the path on the ground: the one being walked (with a marker at the
+## end) or, on the player's turn, a preview to the point under the cursor.
+## In combat the part that can be walked this turn is blue, the rest red.
 func _update_path_preview() -> void:
-	var show: bool = in_combat and my_turn and _mouse_on_ground and hovered_enemy == null \
-			and selected_attack == NO_ATTACK and _attack_anim == &"" and move_left > 0.05
-	_path_line.visible = show
-	move_preview["visible"] = show
-	if not show:
-		return
-	var start := Vector3(global_position.x, 0.06, global_position.z)
-	var end := Vector3(_mouse_ground.x, 0.06, _mouse_ground.z)
-	var distance: float = start.distance_to(end)
-	var reachable: bool = distance <= move_left
-	move_preview["distance"] = distance
-	move_preview["reachable"] = reachable
-	_path_material.albedo_color = MOVE_COLOR if reachable else TOO_FAR_COLOR
+	var path := PackedVector3Array()
+	var show_preview: bool = in_combat and my_turn and _mouse_on_ground and hovered_enemy == null \
+			and selected_attack == NO_ATTACK and _attack_anim == &"" and move_left > 0.05 \
+			and not _has_move_target and _combat != null
+	move_preview["visible"] = show_preview
+	if _has_move_target:
+		path = _remaining_path()
+	elif show_preview:
+		if _mouse_ground.distance_to(_preview_goal) > 0.1:
+			_preview_goal = _mouse_ground
+			_preview_path = _combat.find_path(global_position, _mouse_ground)
+		_preview_path[0] = global_position
+		path = _preview_path
+		var distance: float = CombatManager.path_length(path)
+		move_preview["distance"] = distance
+		move_preview["reachable"] = distance <= move_left + 0.01
+	_path_line.visible = path.size() >= 2
+	_marker.visible = _has_move_target and path.size() >= 2
 	_path_mesh.clear_surfaces()
-	var side: Vector3 = (end - start).cross(Vector3.UP).normalized() * 0.06
+	if path.size() < 2:
+		return
+	_marker.global_position = Vector3(path[path.size() - 1].x, 0.05, path[path.size() - 1].z)
+	var budget: float = move_left if in_combat else INF
+	_path_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var walked: float = 0.0
+	for i: int in range(1, path.size()):
+		var a := Vector3(path[i - 1].x, 0.06, path[i - 1].z)
+		var b := Vector3(path[i].x, 0.06, path[i].z)
+		var length: float = Vector2(b.x - a.x, b.z - a.z).length()
+		if length < 0.001:
+			continue
+		if walked < budget and walked + length > budget:
+			var cut: Vector3 = a.lerp(b, (budget - walked) / length)
+			_add_path_segment(a, cut, MOVE_COLOR)
+			_add_path_segment(cut, b, TOO_FAR_COLOR)
+		else:
+			_add_path_segment(a, b, MOVE_COLOR if walked < budget else TOO_FAR_COLOR)
+		walked += length
+	_path_mesh.surface_end()
+
+
+func _add_path_segment(a: Vector3, b: Vector3, color: Color) -> void:
+	var side: Vector3 = (b - a).cross(Vector3.UP).normalized() * 0.07
 	if side == Vector3.ZERO:
 		return
-	_path_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	var a: Vector3 = to_local(start - side)
-	var b: Vector3 = to_local(start + side)
-	var c: Vector3 = to_local(end + side)
-	var d: Vector3 = to_local(end - side)
-	for v: Vector3 in [a, b, c, a, c, d]:
+	var la: Vector3 = to_local(a)
+	var lb: Vector3 = to_local(b)
+	var ls: Vector3 = global_basis.inverse() * side
+	for v: Vector3 in [la - ls, la + ls, lb + ls, la - ls, lb + ls, lb - ls]:
+		_path_mesh.surface_set_color(color)
 		_path_mesh.surface_add_vertex(v)
-	_path_mesh.surface_end()
 
 
 func _horizontal_distance(point: Vector3) -> float:
@@ -585,12 +662,30 @@ func _build_path_line() -> void:
 	_path_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_path_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_path_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_path_material.vertex_color_use_as_albedo = true
 	_path_line = MeshInstance3D.new()
 	_path_line.mesh = _path_mesh
 	_path_line.material_override = _path_material
 	_path_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_path_line.visible = false
 	add_child(_path_line)
+	# Destination marker: a small ring that stays where it is put.
+	var marker_mesh := TorusMesh.new()
+	marker_mesh.inner_radius = 0.28
+	marker_mesh.outer_radius = 0.4
+	marker_mesh.rings = 24
+	marker_mesh.ring_segments = 4
+	var marker_material := StandardMaterial3D.new()
+	marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	marker_material.albedo_color = Color(0.6, 0.9, 1.0)
+	marker_mesh.material = marker_material
+	_marker = MeshInstance3D.new()
+	_marker.mesh = marker_mesh
+	_marker.top_level = true
+	_marker.scale = Vector3(1.0, 0.1, 1.0)
+	_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_marker.visible = false
+	add_child(_marker)
 
 
 ## Blue ring: movement left on the player's turn. Orange ring: range of the

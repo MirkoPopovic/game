@@ -3,8 +3,11 @@ extends CanvasLayer
 ## - top center: turn order for the current round (the active one
 ##   highlighted) and whose turn it is;
 ## - bottom center: the action bar. Attack buttons (Sword, Fireball; keys 1
-##   and 2) are always there; on the player's turn it also shows movement
-##   left, whether the action is still available, and End turn;
+##   and 2) are always there, and hovering one shows its damage, cost, range
+##   and hit bonus. On the player's turn the bar also shows the action (a
+##   pip) and the movement left (a bar with the meters). What a hovered or
+##   chosen attack, a hovered path or the walk in progress will use is shown
+##   in yellow on them: the pip blinks, the bar marks the meters it costs;
 ## - middle of the screen: short messages, e.g. why an attack can't happen;
 ## - top right: the dice of the last attack roll (the d20 spins, lands on the
 ##   natural roll, then shows the total, hit or miss, and the damage);
@@ -20,6 +23,9 @@ const ACTIVE_COLOR := Color(0.95, 0.78, 0.3)
 const HIT_COLOR := Color(0.45, 0.95, 0.5)
 const MISS_COLOR := Color(1.0, 0.45, 0.4)
 const LOG_LINES: int = 9
+const MOVE_COLOR := Color(0.45, 0.8, 1.0)
+const COST_COLOR := Color(1.0, 0.82, 0.25)
+const SPENT_COLOR := Color(0.25, 0.27, 0.33)
 
 var _order_box: HBoxContainer
 var _turn_label: Label
@@ -29,9 +35,14 @@ var _bar: PanelContainer
 var _sword_button: Button
 var _fire_button: Button
 var _turn_info: HBoxContainer
-var _move_bar: ProgressBar
+var _move_bar: Control
 var _move_label: Label
+var _move_cost_label: Label
+var _action_pip: Control
 var _action_label: Label
+var _ability_tip: PanelContainer
+var _ability_tip_label: RichTextLabel
+var _blink: float = 0.0
 var _end_button: Button
 var _log: RichTextLabel
 var _log_panel: PanelContainer
@@ -68,8 +79,11 @@ func _ready() -> void:
 	_refresh()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_update_tooltip()
+	_blink += delta
+	if _turn_info.visible:
+		_update_costs()
 
 
 # ---------------------------------------------------------------- building
@@ -116,18 +130,33 @@ func _build() -> void:
 	_turn_info.add_theme_constant_override("separation", 12)
 	row.add_child(_turn_info)
 	_turn_info.add_child(VSeparator.new())
+	var action_col := VBoxContainer.new()
+	action_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	_turn_info.add_child(action_col)
+	var action_row := HBoxContainer.new()
+	action_row.add_theme_constant_override("separation", 6)
+	action_col.add_child(action_row)
+	_action_pip = Control.new()
+	_action_pip.custom_minimum_size = Vector2(20, 20)
+	_action_pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_action_pip.draw.connect(_draw_action_pip)
+	action_row.add_child(_action_pip)
+	_action_label = _label("", 13, Color.WHITE)
+	_action_label.custom_minimum_size = Vector2(92, 0)
+	action_row.add_child(_action_label)
 	var move_col := VBoxContainer.new()
 	_turn_info.add_child(move_col)
+	var move_row := HBoxContainer.new()
+	move_col.add_child(move_row)
 	_move_label = _label("", 13, Color.WHITE)
-	move_col.add_child(_move_label)
-	_move_bar = ProgressBar.new()
-	_move_bar.custom_minimum_size = Vector2(150, 10)
-	_move_bar.show_percentage = false
+	_move_label.custom_minimum_size = Vector2(110, 0)
+	move_row.add_child(_move_label)
+	_move_cost_label = _label("", 13, COST_COLOR)
+	move_row.add_child(_move_cost_label)
+	_move_bar = Control.new()
+	_move_bar.custom_minimum_size = Vector2(170, 12)
+	_move_bar.draw.connect(_draw_move_bar)
 	move_col.add_child(_move_bar)
-	_action_label = _label("", 13, Color.WHITE)
-	_action_label.custom_minimum_size = Vector2(110, 0)
-	_action_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_turn_info.add_child(_action_label)
 	_end_button = Button.new()
 	_end_button.text = "End turn (Space)"
 	_end_button.focus_mode = Control.FOCUS_NONE
@@ -154,6 +183,25 @@ func _build() -> void:
 
 	_build_dice(root)
 
+	# Attack details, shown above the bar while a button is hovered.
+	_ability_tip = _panel()
+	_ability_tip.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_ability_tip.offset_bottom = -78.0
+	_ability_tip.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_ability_tip.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_ability_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ability_tip.visible = false
+	root.add_child(_ability_tip)
+	_ability_tip_label = RichTextLabel.new()
+	_ability_tip_label.bbcode_enabled = true
+	_ability_tip_label.fit_content = true
+	_ability_tip_label.scroll_active = false
+	_ability_tip_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_ability_tip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ability_tip_label.add_theme_font_size_override("normal_font_size", 13)
+	_ability_tip_label.add_theme_font_size_override("bold_font_size", 15)
+	_ability_tip.add_child(_ability_tip_label)
+
 	# Combat log (bottom left)
 	_log_panel = _panel()
 	_log_panel.visible = false
@@ -168,7 +216,7 @@ func _build() -> void:
 	_log.fit_content = true
 	_log.scroll_active = false
 	_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_log.custom_minimum_size = Vector2(300, 0)
+	_log.custom_minimum_size = Vector2(225, 0)
 	_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_log.add_theme_font_size_override("normal_font_size", 12)
 	_log.add_theme_font_size_override("bold_font_size", 12)
@@ -260,7 +308,41 @@ func _attack_button(text: String, kind: int) -> Button:
 	button.pressed.connect(func() -> void:
 		player.select_attack(kind)
 		_refresh_bar())
+	button.mouse_entered.connect(func() -> void: _show_ability_tip(kind))
+	button.mouse_exited.connect(func() -> void:
+		_ability_tip.visible = false
+		player.hovered_attack = Player.NO_ATTACK)
 	return button
+
+
+## Damage (with its range of results), cost, reach and hit bonus of an attack.
+func _show_ability_tip(kind: int) -> void:
+	player.hovered_attack = kind
+	var melee: bool = kind == Player.Attack.MELEE
+	var dice: String = player.melee_damage if melee else player.fireball_damage
+	var span: Vector2i = _dice_span(dice)
+	var text: String = "[b]%s[/b]\n" % ("Sword" if melee else "Fireball")
+	text += "Damage: [color=#ffd080]%s[/color]  (%d–%d, x2 dice on a critical)\n" % [dice, span.x, span.y]
+	text += "Cost: [color=#ffd25a]1 action[/color]\n"
+	text += "Range: %.1f m%s\n" % [player.melee_range if melee else player.fireball_range,
+			"" if melee else ", needs a clear shot (enemies and obstacles block it)"]
+	text += "To hit: d20 + %d against the target's AC" % player.attack_bonus
+	_ability_tip_label.text = text
+	_ability_tip.visible = true
+	_ability_tip.reset_size()
+
+
+## Lowest and highest result of a dice notation like "2d6+2".
+func _dice_span(notation: String) -> Vector2i:
+	var expr: String = notation.replace(" ", "").to_lower()
+	var bonus: int = 0
+	var plus: int = expr.find("+")
+	if plus >= 0:
+		bonus = int(expr.substr(plus + 1))
+		expr = expr.substr(0, plus)
+	var parts: PackedStringArray = expr.split("d")
+	var count: int = 1 if parts[0] == "" else int(parts[0])
+	return Vector2i(count + bonus, count * int(parts[1]) + bonus)
 
 
 # ---------------------------------------------------------------- updates
@@ -308,12 +390,57 @@ func _refresh_bar() -> void:
 	_turn_info.visible = my_turn
 	_hint.visible = not player.in_combat
 	if my_turn:
-		_move_bar.max_value = player.move_range
-		_move_bar.value = player.move_left
-		_move_label.text = "Movement: %.1f / %.0f m" % [player.move_left, player.move_range]
-		_action_label.text = "Action: ready" if player.action_left else "Action: used"
-		_action_label.add_theme_color_override("font_color",
-				Color(0.6, 1.0, 0.6) if player.action_left else Color(0.65, 0.65, 0.7))
+		_update_costs()
+
+
+## Movement and action on the bar, with what the current choice would use.
+func _update_costs() -> void:
+	var cost: float = player.pending_move_cost()
+	_move_label.text = "Move: %.1f / %.0f m" % [player.move_left, player.move_range]
+	_move_cost_label.text = "−%.1f m" % cost if cost > 0.05 else ""
+	_move_bar.queue_redraw()
+	var previewing: bool = player.action_left and (player.selected_attack != Player.NO_ATTACK
+			or player.hovered_attack != Player.NO_ATTACK)
+	if not player.action_left:
+		_action_label.text = "Action 0 / 1"
+		_action_label.add_theme_color_override("font_color", Color(0.65, 0.65, 0.7))
+	elif previewing:
+		_action_label.text = "Action 1 / 1  −1"
+		_action_label.add_theme_color_override("font_color", COST_COLOR)
+	else:
+		_action_label.text = "Action 1 / 1"
+		_action_label.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6))
+	_action_pip.queue_redraw()
+
+
+func _draw_move_bar() -> void:
+	var size: Vector2 = _move_bar.size
+	var full: float = maxf(player.move_range, 0.01)
+	var left_w: float = size.x * clampf(player.move_left / full, 0.0, 1.0)
+	var cost_w: float = size.x * clampf(player.pending_move_cost() / full, 0.0, 1.0)
+	_move_bar.draw_rect(Rect2(Vector2.ZERO, size), SPENT_COLOR)
+	_move_bar.draw_rect(Rect2(Vector2.ZERO, Vector2(left_w, size.y)), MOVE_COLOR)
+	if cost_w > 0.5:
+		# The meters it would use: the right end of what is left.
+		_move_bar.draw_rect(Rect2(Vector2(left_w - cost_w, 0.0), Vector2(cost_w, size.y)), COST_COLOR)
+	for m: int in range(1, int(full)):
+		var x: float = size.x * m / full
+		_move_bar.draw_line(Vector2(x, 0.0), Vector2(x, size.y), Color(0, 0, 0, 0.35), 1.0)
+
+
+## A green circle while the action is available, yellow and blinking while
+## an attack would use it, gray when used.
+func _draw_action_pip() -> void:
+	var center := Vector2(10, 10)
+	var previewing: bool = player.action_left and (player.selected_attack != Player.NO_ATTACK
+			or player.hovered_attack != Player.NO_ATTACK)
+	var color: Color = Color(0.35, 0.85, 0.45)
+	if not player.action_left:
+		color = SPENT_COLOR
+	elif previewing:
+		color = COST_COLOR.lerp(Color(0.35, 0.85, 0.45), 0.5 + 0.5 * sin(_blink * 8.0))
+	_action_pip.draw_circle(center, 9.0, color)
+	_action_pip.draw_arc(center, 9.0, 0.0, TAU, 24, Color(0, 0, 0, 0.6), 1.5, true)
 
 
 func _update_tooltip() -> void:

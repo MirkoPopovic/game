@@ -106,6 +106,24 @@ func report_attack(attacker: String, target: String, roll: Dictionary, damage: D
 	attack_rolled.emit(attacker, target, roll, damage)
 
 
+## A walkable path from `from` to `to` on the navigation mesh, around walls
+## and obstacles. Falls back to a straight line before the mesh is ready.
+func find_path(from: Vector3, to: Vector3) -> PackedVector3Array:
+	var map: RID = get_viewport().find_world_3d().navigation_map
+	var path: PackedVector3Array = NavigationServer3D.map_get_path(map, from, to, true)
+	if path.size() < 2:
+		path = PackedVector3Array([from, to])
+	return path
+
+
+## Horizontal length of `path`, in m.
+static func path_length(path: PackedVector3Array) -> float:
+	var total: float = 0.0
+	for i: int in range(1, path.size()):
+		total += Vector2(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z).length()
+	return total
+
+
 ## The first thing between `from` and `to` other than `shooter` and
 ## `target`: an enemy, the player or an obstacle. Returns null when the shot
 ## is clear.

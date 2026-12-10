@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://combat/combat_manager.gd" id="9_combat"]
 [ext_resource type="Script" path="res://ui/combat_hud.gd" id="10_combat_hud"]
 [ext_resource type="PackedScene" path="res://entities/obstacle/obstacle_box.tscn" id="11_box"]
+[ext_resource type="Script" path="res://world/navigation.gd" id="12_nav"]
 [ext_resource type="PackedScene" path="res://ui/hud.tscn" id="6_hud"]
 [ext_resource type="PackedScene" path="res://ui/game_over_menu.tscn" id="7_game_over"]
 
@@ -16,6 +17,16 @@
 
 [sub_resource type="Sky" id="Sky_main"]
 sky_material = SubResource("ProceduralSkyMaterial_main")
+
+[sub_resource type="NavigationMesh" id="NavigationMesh_main"]
+geometry_parsed_geometry_type = 1
+geometry_source_geometry_mode = 1
+geometry_source_group_name = &"navigation_geometry"
+cell_size = 0.25
+cell_height = 0.25
+agent_height = 1.8
+agent_radius = 0.5
+agent_max_climb = 0.25
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 2
@@ -31,13 +42,17 @@ environment = SubResource("Environment_main")
 transform = Transform3D(0.866025, 0, -0.5, -0.383022, 0.642788, -0.663414, 0.321394, 0.766044, 0.55667, 0, 10, 0)
 shadow_enabled = true
 
-[node name="Arena" parent="." instance=ExtResource("4_arena")]
+[node name="Arena" parent="." groups=["navigation_geometry"] instance=ExtResource("4_arena")]
+
+[node name="Navigation" type="NavigationRegion3D" parent="."]
+navigation_mesh = SubResource("NavigationMesh_main")
+script = ExtResource("12_nav")
 
 [node name="Combat" type="Node" parent="." node_paths=PackedStringArray("player")]
 script = ExtResource("9_combat")
 player = NodePath("../Player")
 
-[node name="Obstacles" type="Node3D" parent="."]
+[node name="Obstacles" type="Node3D" parent="." groups=["navigation_geometry"]]
 
 [node name="Box1" parent="Obstacles" instance=ExtResource("11_box")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0, -7)
