@@ -35,7 +35,8 @@ static func roll(notation: String, crit: bool = false) -> Dictionary:
 
 
 ## d20 + `bonus` against `armor_class`. A natural 20 always hits and crits;
-## a natural 1 always misses. Returns {"hit", "crit", "text"}.
+## a natural 1 always misses. Returns {"hit", "crit", "text", "natural",
+## "bonus", "total", "ac"}.
 static func attack(bonus: int, armor_class: int) -> Dictionary:
 	var natural: int = randi_range(1, 20)
 	var total: int = natural + bonus
@@ -45,7 +46,8 @@ static func attack(bonus: int, armor_class: int) -> Dictionary:
 		text += ", critical!"
 	elif natural == 1:
 		text += ", natural 1"
-	return {"hit": hit, "crit": natural == 20, "text": text}
+	return {"hit": hit, "crit": natural == 20, "text": text, "natural": natural,
+		"bonus": bonus, "total": total, "ac": armor_class}
 
 
 ## Chance (0..1) that d20 + `bonus` hits `armor_class`.

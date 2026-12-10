@@ -2,13 +2,13 @@
 
 Browser-based 3D top-down game built with Godot 4 (GDScript, GL Compatibility renderer).
 
-The current state is a **turn-based combat prototype** (see the design decisions, v2): a low-poly hero (`hero.glb`) in a 100×100 m grass arena closed off by marble walls, seen from an isometric top-down camera. Enemies are **placed on the map in advance** in four groups (no spawning): brutes (melee, green orc with a club) and cultists (ranged, purple robe, cast bolts).
+The current state is a **turn-based combat prototype** (see the design decisions, v2): a low-poly hero (`hero.glb`) in a 100×100 m grass arena closed off by marble walls, with a few orange boxes as obstacles, seen from an isometric top-down camera. Enemies are **placed on the map in advance** in four groups (no spawning): brutes (melee, green orc with a club) and cultists (ranged, purple robe, cast bolts).
 
-- **Exploring:** you move freely in real time. Health slowly comes back outside combat (a testing convenience).
+- **Moving:** right-click the ground to walk there (WASD also works). Outside combat movement is free and real-time. Health slowly comes back outside combat (a testing convenience).
 - **Combat starts** when an enemy sees you (within 9–10 m, in line of sight) or when you attack one. Every enemy within 12 m of it joins. Everyone rolls initiative (d20 + bonus); if you attacked first, you go first.
-- **Your turn:** walk up to **8 m** (a blue ring shows what is left) and take **one action**: left-click an enemy for the sword (2.2 m reach) or right-click for a fireball (15 m, needs line of sight). **Space** (or the button) ends the turn; it also ends by itself when both are used.
-- **Attacks** roll d20 + bonus against the target's armor class (AC); a natural 20 crits (double dice), a natural 1 misses. Hovering an enemy shows its HP and AC and your hit chance and damage for both attacks. Every roll is written to the combat log (bottom left).
-- **Enemy turns:** brutes walk up to 5 m toward you and swing if they reach you; cultists cast a bolt if they are within 14 m and see you, or else walk closer.
+- **Your turn:** walk up to **8 m** (a blue ring shows what is left; hovering the ground previews the path and its length) and take **one action**: choose an attack in the action bar at the bottom (**1** Sword, 2.2 m reach; **2** Fireball, 15 m, shown as an orange ring), then left-click an enemy. The fireball needs a clear shot: if an enemy or an obstacle is in the way, it doesn't fire and a message says what blocks it. **Esc** cancels the choice. **Space** (or the button) ends the turn; it also ends by itself when both are used.
+- **Attacks** roll d20 + bonus against the target's armor class (AC); a natural 20 crits (double dice), a natural 1 misses. Hovering an enemy shows its HP and AC and the chosen attack's hit chance and damage (or why it can't hit). Each attack roll appears as a d20 in the top-right corner (natural roll, total vs AC, hit or miss, damage), for your attacks and the enemies'. Every roll is also written to the combat log (bottom left).
+- **Enemy turns:** brutes walk up to 5 m toward you and swing if they reach you; cultists cast a bolt if they are within 14 m with a clear shot, or else walk closer.
 - When every enemy in the fight is dead, you are back to exploring. Enemies play a Death animation and give XP. At zero health the player falls over and a menu with a **Restart** button appears.
 
 The top-left HUD shows health and XP; the top of the screen shows the turn order in combat. The FPS and build version are in the top-right corner.
@@ -26,10 +26,10 @@ The game is published to **GitHub Pages** automatically on every push to `main`.
 │   ├── entities/enemy/                 # enemy.tscn, enemy.gd, brute.glb (melee enemy; enemy.gd is also the base class for other enemies)
 │   ├── entities/enemy_ranged/          # ranged_enemy.tscn, ranged_enemy.gd, cultist.glb, spell_bolt.tscn (ranged enemy and its bolt's look)
 │   ├── entities/fireball/              # fireball.tscn (the fireball's look; fireball.gd is from the real-time version and unused)
-│   ├── entities/obstacle/              # obstacle_box.tscn (orange 2 m box, static collider; not placed in the map right now)
+│   ├── entities/obstacle/              # obstacle_box.tscn (orange 2 m box, static collider; five are placed in the arena)
 │   ├── ui/debug_overlay.gd             # FPS + build version label (top-right)
 │   ├── ui/hud.tscn, hud.gd             # Health + XP bars (top-left), red damage flash
-│   ├── ui/combat_hud.gd                # Turn order, movement/action panel, End turn, combat log, hover tooltip
+│   ├── ui/combat_hud.gd                # Turn order, action bar (attacks, movement, End turn), dice display, messages, combat log, hover tooltip
 │   ├── ui/game_over_menu.tscn, .gd     # Death screen with Restart (pauses the game)
 │   └── world/                          # main.tscn (main scene), arena.tscn (grass ground + marble walls), follow_camera.gd (isometric camera), enemy_spawner.gd (wave spawner from the real-time version, not used)
 ├── infra/nginx/game.conf               # Not used yet: for a later droplet deployment
@@ -49,9 +49,9 @@ When you upgrade Godot, change `.godot-version` (just `4.x.y`, without `-stable`
 1. Start Godot, click **Import**, and select `game/project.godot`.
 2. Press **F5** (Play) to run the main scene (`world/main.tscn`).
 
-Controls: **W A S D** or the **arrow keys** move the player relative to the camera (`move_*` actions). **Q / E** turn the camera by 45° and the **mouse wheel** zooms. **Left click** on an enemy swings the sword (`melee`), **right click** throws a fireball (`cast`), and **Space** or **Enter** ends your turn (`end_turn`). All actions are under *Project Settings → Input Map* and use physical key positions.
+Controls: **right click** walks to the clicked spot (`move_to`); **W A S D** or the **arrow keys** also move the player relative to the camera (`move_*`). **1 / 2** or the action bar choose the sword or the fireball, **left click** on an enemy attacks with it (`click`), **Esc** cancels. **Q / E** turn the camera by 45° and the **mouse wheel** zooms. **Space** or **Enter** ends your turn (`end_turn`). All actions are under *Project Settings → Input Map* and use physical key positions.
 
-The enemies are placed by hand in `world/main.tscn` under `Enemies`; move, add or remove instances of `enemy.tscn` and `ranged_enemy.tscn` there. You can tune the rest in the Inspector:
+The enemies are placed by hand in `world/main.tscn` under `Enemies` (and the boxes under `Obstacles`); move, add or remove instances of `enemy.tscn` and `ranged_enemy.tscn` there. You can tune the rest in the Inspector:
 
 | Node | Export | Default |
 |---|---|---|
@@ -59,7 +59,7 @@ The enemies are placed by hand in `world/main.tscn` under `Enemies`; move, add o
 | `Player` | `melee_damage`, `melee_range`, `fireball_damage`, `fireball_range` | 1d10+4, 2.2 m, 2d6+2, 15 m |
 | `Player` | `speed`, `acceleration`, `deceleration`, `turn_speed`, `regen_out_of_combat` | 6 m/s, 40 m/s², 60 m/s², 14, 3 HP/s |
 | `Player` | `melee_anim_speed`, `cast_anim_speed`, `first_level_xp`, `level_xp_growth` | ×1.3, ×1.4, 100 XP, ×1.25 per level |
-| `Enemy` (brute, `entities/enemy/enemy.tscn`) | `max_health`, `armor_class`, `initiative_bonus`, `attack_bonus`, `damage` | 18, 12, +0, +4, 1d8+2 |
+| `Enemy` (brute, `entities/enemy/enemy.tscn`) | `max_health`, `armor_class`, `initiative_bonus`, `attack_bonus`, `damage` | 18, 12, +0, +4, 1d6+2 |
 | `Enemy` | `attack_range`, `move_range`, `speed`, `sight_range`, `xp_reward` | 1.9 m, 5 m, 3.5 m/s, 9 m, 20 XP |
 | `RangedEnemy` (cultist, `entities/enemy_ranged/ranged_enemy.tscn`) | `max_health`, `armor_class`, `initiative_bonus`, `attack_bonus`, `damage` | 14, 11, +2, +4, 1d6+1 |
 | `RangedEnemy` | `attack_range`, `preferred_distance`, `move_range`, `sight_range`, `xp_reward` | 14 m, 9 m, 5 m, 10 m, 30 XP |

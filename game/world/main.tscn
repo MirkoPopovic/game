@@ -8,6 +8,7 @@
 [ext_resource type="PackedScene" path="res://entities/enemy_ranged/ranged_enemy.tscn" id="8_cultist"]
 [ext_resource type="Script" path="res://combat/combat_manager.gd" id="9_combat"]
 [ext_resource type="Script" path="res://ui/combat_hud.gd" id="10_combat_hud"]
+[ext_resource type="PackedScene" path="res://entities/obstacle/obstacle_box.tscn" id="11_box"]
 [ext_resource type="PackedScene" path="res://ui/hud.tscn" id="6_hud"]
 [ext_resource type="PackedScene" path="res://ui/game_over_menu.tscn" id="7_game_over"]
 
@@ -35,6 +36,23 @@ shadow_enabled = true
 [node name="Combat" type="Node" parent="." node_paths=PackedStringArray("player")]
 script = ExtResource("9_combat")
 player = NodePath("../Player")
+
+[node name="Obstacles" type="Node3D" parent="."]
+
+[node name="Box1" parent="Obstacles" instance=ExtResource("11_box")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0, -7)
+
+[node name="Box2" parent="Obstacles" instance=ExtResource("11_box")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0, -13)
+
+[node name="Box3" parent="Obstacles" instance=ExtResource("11_box")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18, 0, -21)
+
+[node name="Box4" parent="Obstacles" instance=ExtResource("11_box")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13, 0, 5)
+
+[node name="Box5" parent="Obstacles" instance=ExtResource("11_box")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3, 0, -20)
 
 [node name="Player" parent="." instance=ExtResource("1_player")]
 

@@ -3,8 +3,9 @@ extends Enemy
 ## Ranged enemy (the cultist). On its turn it casts a bolt if the player is
 ## within `attack_range` and in line of sight; otherwise it walks closer
 ## (stopping about `preferred_distance` away) and casts if it then can.
-## The bolt is a d20 roll like any attack; it flies to the player either way,
-## and a miss flies past.
+## It only casts with a clear shot: another enemy or an obstacle in the way
+## blocks it, and then it walks closer instead. The bolt is a d20 roll like
+## any attack; it flies to the player either way, and a miss flies past.
 
 const BOLT_SCENE: PackedScene = preload("res://entities/enemy_ranged/spell_bolt.tscn")
 const CAST_OFFSET := Vector3(0.0, 1.2, 0.0)
@@ -30,6 +31,8 @@ func _stop_distance() -> float:
 
 func _attack_effect(target: Player) -> void:
 	var roll: Dictionary = Dice.attack(attack_bonus, target.armor_class)
+	var dmg: Dictionary = Dice.roll(damage, roll["crit"]) if roll["hit"] else {}
+	_combat.report_attack(display_name, "You", roll, dmg)
 	var origin: Vector3 = _cast_point.global_position if _cast_point != null else global_position + CAST_OFFSET
 	var chest: Vector3 = target.global_position + Vector3.UP * 1.1
 	var aim: Vector3 = chest
@@ -41,7 +44,6 @@ func _attack_effect(target: Player) -> void:
 	if target.is_dead():
 		return
 	if roll["hit"]:
-		var dmg: Dictionary = Dice.roll(damage, roll["crit"])
 		_combat.log_line("%s's bolt hits you: %s. Damage %s = [color=#ff8080]%d[/color]" % [
 			display_name, roll["text"], dmg["text"], dmg["total"]])
 		target.take_damage(float(dmg["total"]), global_position)
@@ -52,5 +54,6 @@ func _attack_effect(target: Player) -> void:
 func _can_see_target() -> bool:
 	if not is_instance_valid(_target) or _target.is_dead():
 		return false
-	return CombatManager.line_of_sight(get_world_3d(), global_position + CAST_OFFSET,
-			_target.global_position + Vector3.UP * 1.1)
+	var from: Vector3 = _cast_point.global_position if _cast_point != null else global_position + CAST_OFFSET
+	return CombatManager.shot_blocker(get_world_3d(), from, _target.global_position + Vector3.UP * 1.1,
+			self, _target) == null

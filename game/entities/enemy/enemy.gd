@@ -36,7 +36,7 @@ const HOVER_COLOR := Color(1.0, 0.25, 0.2, 0.22)
 @export var initiative_bonus: int = 0
 @export var attack_bonus: int = 4
 ## Damage on a hit, in dice notation.
-@export var damage: String = "1d8+2"
+@export var damage: String = "1d6+2"
 ## The enemy can attack the player within this horizontal distance, in m.
 @export var attack_range: float = 1.9
 ## Meters the enemy can walk on its turn.
@@ -191,8 +191,9 @@ func _stop_distance() -> float:
 ## The attack at `attack_hit_time`: a melee roll against the player.
 func _attack_effect(target: Player) -> void:
 	var roll: Dictionary = Dice.attack(attack_bonus, target.armor_class)
+	var dmg: Dictionary = Dice.roll(damage, roll["crit"]) if roll["hit"] else {}
+	_combat.report_attack(display_name, "You", roll, dmg)
 	if roll["hit"]:
-		var dmg: Dictionary = Dice.roll(damage, roll["crit"])
 		_combat.log_line("%s hits you: %s. Damage %s = [color=#ff8080]%d[/color]" % [
 			display_name, roll["text"], dmg["text"], dmg["total"]])
 		target.take_damage(float(dmg["total"]), global_position)

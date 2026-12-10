@@ -18,6 +18,11 @@ signal turn_started(combatant: Node3D)
 signal order_changed
 ## A line for the combat log (BBCode allowed).
 signal logged(text: String)
+## A short message for the middle of the screen (e.g. why an attack can't happen).
+signal notified(text: String)
+## An attack roll, for the dice display. `roll` is from Dice.attack, `damage`
+## from Dice.roll (empty on a miss).
+signal attack_rolled(attacker: String, target: String, roll: Dictionary, damage: Dictionary)
 
 @export var player: Player
 ## Enemies this close (in meters) to one that starts a fight join it.
@@ -91,6 +96,36 @@ func is_players_turn() -> bool:
 
 func log_line(text: String) -> void:
 	logged.emit(text)
+
+
+func notify(text: String) -> void:
+	notified.emit(text)
+
+
+func report_attack(attacker: String, target: String, roll: Dictionary, damage: Dictionary) -> void:
+	attack_rolled.emit(attacker, target, roll, damage)
+
+
+## The first thing between `from` and `to` other than `shooter` and
+## `target`: an enemy, the player or an obstacle. Returns null when the shot
+## is clear.
+static func shot_blocker(world: World3D, from: Vector3, to: Vector3, shooter: CollisionObject3D,
+		target: CollisionObject3D) -> Object:
+	var exclude: Array[RID] = [shooter.get_rid(), target.get_rid()]
+	var hit: Dictionary = world.direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(from, to, 0xFFFFFFFF, exclude))
+	if hit.is_empty():
+		return null
+	return hit["collider"]
+
+
+## How to name a blocker in a message.
+static func describe_blocker(blocker: Object) -> String:
+	if blocker is Enemy:
+		return (blocker as Enemy).display_name
+	if blocker is Player:
+		return "you"
+	return "an obstacle"
 
 
 ## True if nothing but characters is between `from` and `to`. Characters
