@@ -2,12 +2,16 @@
 
 Browser-based 3D top-down game built with Godot 4 (GDScript, GL Compatibility renderer).
 
-The current state is a minimal starting point: a low-poly hero (`hero.glb`, with Idle, Run and cast animations) that you move with WASD while a third-person camera behind its shoulder follows it (turned with the mouse), inside a 100×100 m grass arena closed off by marble walls (no obstacles inside for now). Waves of enemies spawn at spots the camera can't see. A new wave comes only after 70% of the previous one has died, the waves grow over time, and at most 40 enemies are alive at once to keep the frame rate up. Enemies walk straight toward the player (no pathfinding yet). There are two kinds:
+The current state is a **turn-based combat prototype** (see the design decisions, v2): a low-poly hero (`hero.glb`) in a 100×100 m grass arena closed off by marble walls, seen from an isometric top-down camera. Enemies are **placed on the map in advance** in four groups (no spawning): brutes (melee, green orc with a club) and cultists (ranged, purple robe, cast bolts).
 
-- **Brute** (melee, green orc with a club): when it gets close it winds up (glows orange) and slams; the hit removes health, flashes the player and the screen red and knocks the player back. Getting out of range during the wind-up dodges the hit.
-- **Cultist** (ranged, purple robe with a staff, from 15 s into the run, about 1 in 4 enemies): walks in until it is about 11 m away and can see the player, then stands still and casts purple bolts at where the player is. The bolts fly straight, so moving sideways dodges them; walls stop them.
+- **Exploring:** you move freely in real time. Health slowly comes back outside combat (a testing convenience).
+- **Combat starts** when an enemy sees you (within 9–10 m, in line of sight) or when you attack one. Every enemy within 12 m of it joins. Everyone rolls initiative (d20 + bonus); if you attacked first, you go first.
+- **Your turn:** walk up to **8 m** (a blue ring shows what is left) and take **one action**: left-click an enemy for the sword (2.2 m reach) or right-click for a fireball (15 m, needs line of sight). **Space** (or the button) ends the turn; it also ends by itself when both are used.
+- **Attacks** roll d20 + bonus against the target's armor class (AC); a natural 20 crits (double dice), a natural 1 misses. Hovering an enemy shows its HP and AC and your hit chance and damage for both attacks. Every roll is written to the combat log (bottom left).
+- **Enemy turns:** brutes walk up to 5 m toward you and swing if they reach you; cultists cast a bolt if they are within 14 m and see you, or else walk closer.
+- When every enemy in the fight is dead, you are back to exploring. Enemies play a Death animation and give XP. At zero health the player falls over and a menu with a **Restart** button appears.
 
-Both play a Death animation when killed and give XP. The left mouse button swings the sword at enemies in front of the player; the right mouse button casts a fireball toward the crosshair, which flies straight, hits the first enemy in its way, and disappears if it runs into a wall. An enemy dies after 4 hits and gives XP. The top-left HUD shows a red health bar and, below it, a blue XP bar with the current level. At zero health the player falls over and a menu with a **Restart** button appears. The FPS and build version are in the top-right corner.
+The top-left HUD shows health and XP; the top of the screen shows the turn order in combat. The FPS and build version are in the top-right corner.
 
 The game is published to **GitHub Pages** automatically on every push to `main`.
 
@@ -18,14 +22,16 @@ The game is published to **GitHub Pages** automatically on every push to `main`.
 │   ├── project.godot
 │   ├── export_presets.cfg              # "Web" preset (committed on purpose)
 │   ├── entities/player/                # player.tscn, player.gd, hero.glb (model + animations)
+│   ├── combat/                         # combat_manager.gd (turns, initiative, line of sight), dice.gd (dice rolls)
 │   ├── entities/enemy/                 # enemy.tscn, enemy.gd, brute.glb (melee enemy; enemy.gd is also the base class for other enemies)
-│   ├── entities/enemy_ranged/          # ranged_enemy.tscn, ranged_enemy.gd, cultist.glb, spell_bolt.tscn/.gd (ranged enemy and its projectile)
-│   ├── entities/fireball/              # fireball.tscn, fireball.gd (straight-flying projectile aimed with the mouse)
+│   ├── entities/enemy_ranged/          # ranged_enemy.tscn, ranged_enemy.gd, cultist.glb, spell_bolt.tscn (ranged enemy and its bolt's look)
+│   ├── entities/fireball/              # fireball.tscn (the fireball's look; fireball.gd is from the real-time version and unused)
 │   ├── entities/obstacle/              # obstacle_box.tscn (orange 2 m box, static collider; not placed in the map right now)
 │   ├── ui/debug_overlay.gd             # FPS + build version label (top-right)
 │   ├── ui/hud.tscn, hud.gd             # Health + XP bars (top-left), red damage flash
+│   ├── ui/combat_hud.gd                # Turn order, movement/action panel, End turn, combat log, hover tooltip
 │   ├── ui/game_over_menu.tscn, .gd     # Death screen with Restart (pauses the game)
-│   └── world/                          # main.tscn (main scene), arena.tscn (grass ground + marble walls), enemy_spawner.gd, follow_camera.gd (third-person camera + crosshair)
+│   └── world/                          # main.tscn (main scene), arena.tscn (grass ground + marble walls), follow_camera.gd (isometric camera), enemy_spawner.gd (wave spawner from the real-time version, not used)
 ├── infra/nginx/game.conf               # Not used yet: for a later droplet deployment
 ├── .godot-version                      # Exact Godot version used locally and in CI
 └── README.md
@@ -43,26 +49,22 @@ When you upgrade Godot, change `.godot-version` (just `4.x.y`, without `-stable`
 1. Start Godot, click **Import**, and select `game/project.godot`.
 2. Press **F5** (Play) to run the main scene (`world/main.tscn`).
 
-Controls: **W A S D** or the **arrow keys** move the player relative to the camera. The keys are bound to the `move_up`, `move_down`, `move_left` and `move_right` actions under *Project Settings → Input Map*. They use physical key positions, so they also work on AZERTY and other layouts. **Click the game once** to capture the mouse; then the mouse turns the camera and **Esc** frees the cursor again. The **left mouse button** (`melee` action) swings the sword and the **right mouse button** (`cast` action) casts a fireball toward the crosshair; hold either to keep attacking. Attacks only work while the mouse is captured, so the click that captures it doesn't also attack.
+Controls: **W A S D** or the **arrow keys** move the player relative to the camera (`move_*` actions). **Q / E** turn the camera by 45° and the **mouse wheel** zooms. **Left click** on an enemy swings the sword (`melee`), **right click** throws a fireball (`cast`), and **Space** or **Enter** ends your turn (`end_turn`). All actions are under *Project Settings → Input Map* and use physical key positions.
 
-You can tune movement and camera settings in the Inspector:
+The enemies are placed by hand in `world/main.tscn` under `Enemies`; move, add or remove instances of `enemy.tscn` and `ranged_enemy.tscn` there. You can tune the rest in the Inspector:
 
 | Node | Export | Default |
 |---|---|---|
-| `Player` | `speed`, `acceleration`, `deceleration`, `cast_interval` | 6 m/s, 40 m/s², 60 m/s², 0.8 s |
-| `Player` | `cast_anim_speed`, `turn_speed` | ×1.8, 14 |
-| `Player` | `melee_interval`, `melee_anim_speed`, `melee_damage`, `melee_range`, `melee_arc_degrees` | 0.6 s, ×1.5, 40, 2.6 m, 140° |
-| `Player` | `max_health`, `knockback_speed`, `first_level_xp`, `level_xp_growth` | 100, 7 m/s, 100 XP, ×1.25 per level |
-| `Enemy` (brute, `entities/enemy/enemy.tscn`) | `speed`, `acceleration`, `stop_distance`, `max_health` | 3.5 m/s, 20 m/s², 1.5 m, 100 |
-| `Enemy` | `attack_damage`, `attack_range`, `attack_cooldown`, `attack_hit_time`, `xp_reward` | 10, 2 m, 1.2 s, 0.46 s, 20 XP |
-| `RangedEnemy` (cultist, `entities/enemy_ranged/ranged_enemy.tscn`) | `speed`, `max_health`, `attack_range`, `preferred_distance` | 3 m/s, 70, 14 m, 11 m |
-| `RangedEnemy` | `attack_damage`, `attack_cooldown`, `attack_hit_time`, `bolt_speed`, `xp_reward` | 8, 2.2 s, 0.58 s, 11 m/s, 30 XP |
-| `Enemies` (spawner in `main.tscn`) | `kill_share_for_next_wave`, `wave_delay`, `start_wave_size`, `extra_enemy_every`, `max_wave_size`, `max_alive` | 70%, 1.5 s, 3, +1 per 20 s, 12, 40 |
-| `Enemies` | `min_spawn_distance`, `max_spawn_distance`, `view_padding`, `arena_half_size` | 20 m, 45 m, 2 m, 48 m |
-| `Enemies` | `ranged_start_time`, `ranged_chance` | 15 s, 25% |
-| `Fireball` (`entities/fireball/fireball.tscn`) | `speed`, `damage`, `hit_radius`, `lifetime` | 14 m/s, 25, 0.6 m, 5 s |
-| `FollowCamera` | `distance`, `pivot_height`, `shoulder_offset`, `mouse_sensitivity` | 4.5 m, 1.6 m, 0.6 m, 0.15°/px |
-| `FollowCamera` | `pitch_degrees`, `min_pitch_degrees`, `max_pitch_degrees`, `wall_margin` | 15°, −30°, 60°, 0.3 m |
+| `Player` | `max_health`, `armor_class`, `initiative_bonus`, `attack_bonus`, `move_range` | 50, 14, +2, +6, 8 m |
+| `Player` | `melee_damage`, `melee_range`, `fireball_damage`, `fireball_range` | 1d10+4, 2.2 m, 2d6+2, 15 m |
+| `Player` | `speed`, `acceleration`, `deceleration`, `turn_speed`, `regen_out_of_combat` | 6 m/s, 40 m/s², 60 m/s², 14, 3 HP/s |
+| `Player` | `melee_anim_speed`, `cast_anim_speed`, `first_level_xp`, `level_xp_growth` | ×1.3, ×1.4, 100 XP, ×1.25 per level |
+| `Enemy` (brute, `entities/enemy/enemy.tscn`) | `max_health`, `armor_class`, `initiative_bonus`, `attack_bonus`, `damage` | 18, 12, +0, +4, 1d8+2 |
+| `Enemy` | `attack_range`, `move_range`, `speed`, `sight_range`, `xp_reward` | 1.9 m, 5 m, 3.5 m/s, 9 m, 20 XP |
+| `RangedEnemy` (cultist, `entities/enemy_ranged/ranged_enemy.tscn`) | `max_health`, `armor_class`, `initiative_bonus`, `attack_bonus`, `damage` | 14, 11, +2, +4, 1d6+1 |
+| `RangedEnemy` | `attack_range`, `preferred_distance`, `move_range`, `sight_range`, `xp_reward` | 14 m, 9 m, 5 m, 10 m, 30 XP |
+| `Combat` (`main.tscn`) | `join_radius` | 12 m |
+| `FollowCamera` | `pitch_degrees`, `yaw_degrees`, `distance`, `min_distance`, `max_distance` | 55°, 45°, 16 m, 7 m, 30 m |
 
 The debug label shows `Build: dev` when you run in the editor, or in a local export that has no `version.txt`.
 

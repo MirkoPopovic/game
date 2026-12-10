@@ -1,0 +1,54 @@
+class_name Dice
+extends RefCounted
+## Dice rolls in D&D notation ("1d8+3", "2d6", "d20") and d20 attack rolls.
+
+
+## Rolls `notation` and returns {"total": int, "text": String}. With `crit`
+## the dice (not the flat bonus) are rolled twice, as in D&D 5e.
+static func roll(notation: String, crit: bool = false) -> Dictionary:
+	var expr: String = notation.replace(" ", "").to_lower()
+	var bonus: int = 0
+	var dice_part: String = expr
+	var plus: int = expr.find("+")
+	var minus: int = expr.find("-")
+	if plus >= 0:
+		dice_part = expr.substr(0, plus)
+		bonus = int(expr.substr(plus + 1))
+	elif minus > 0:
+		dice_part = expr.substr(0, minus)
+		bonus = -int(expr.substr(minus + 1))
+	var parts: PackedStringArray = dice_part.split("d")
+	var count: int = 1 if parts[0] == "" else int(parts[0])
+	var sides: int = int(parts[1])
+	if crit:
+		count *= 2
+	var rolls: Array[String] = []
+	var total: int = bonus
+	for _i: int in count:
+		var r: int = randi_range(1, sides)
+		rolls.append(str(r))
+		total += r
+	var text: String = "[%s]" % ", ".join(rolls)
+	if bonus != 0:
+		text += " %s %d" % ["+" if bonus > 0 else "-", absi(bonus)]
+	return {"total": maxi(total, 0), "text": text}
+
+
+## d20 + `bonus` against `armor_class`. A natural 20 always hits and crits;
+## a natural 1 always misses. Returns {"hit", "crit", "text"}.
+static func attack(bonus: int, armor_class: int) -> Dictionary:
+	var natural: int = randi_range(1, 20)
+	var total: int = natural + bonus
+	var hit: bool = natural == 20 or (natural != 1 and total >= armor_class)
+	var text: String = "d20 [%d] + %d = %d vs AC %d" % [natural, bonus, total, armor_class]
+	if natural == 20:
+		text += ", critical!"
+	elif natural == 1:
+		text += ", natural 1"
+	return {"hit": hit, "crit": natural == 20, "text": text}
+
+
+## Chance (0..1) that d20 + `bonus` hits `armor_class`.
+static func hit_chance(bonus: int, armor_class: int) -> float:
+	var needed: int = armor_class - bonus
+	return clampf((21.0 - needed) / 20.0, 0.05, 0.95)

@@ -2,17 +2,19 @@ class_name Enemy
 extends CharacterBody3D
 ## Melee enemy (the brute) and base class for the other enemy types.
 ##
-## Walks straight toward the player (the first node in the "player" group);
-## there is no pathfinding yet, so it slides along obstacles and can get stuck
-## behind them. Once close enough it attacks: the Attack animation winds up
-## (the model glows orange as a warning) and the hit lands at `attack_hit_time`.
-## The player can dodge by getting out of range before that. Has health and a
-## health bar that always faces the camera. At zero health it plays Death,
-## stops colliding, gives the player XP and is removed a moment later.
+## Enemies are placed on the map in advance and wait where they stand. When
+## the player comes within `sight_range` and in line of sight, the enemy
+## starts a fight (see CombatManager), and its whole group joins.
+##
+## In combat it acts only on its turn (`take_turn`): it walks up to
+## `move_range` meters toward the player, then attacks if they are within
+## `attack_range`. An attack is a d20 + `attack_bonus` roll against the
+## player's armor class; a hit deals `damage` (dice notation, e.g. "1d10+2").
 ##
 ## The look comes from the `Model` child (an imported .glb) with the
 ## animations Idle, Run, Attack and Death. Subclasses (like RangedEnemy)
-## override `_wants_to_move`, `_can_attack` and `_attack_effect`.
+## override `_wants_to_close_in`, `_can_attack_from_here`, `_stop_distance`
+## and `_attack_effect`.
 
 ## Emitted once, the moment the enemy's health reaches zero.
 signal died
@@ -22,50 +24,48 @@ const ANIM_RUN := &"Run"
 const ANIM_ATTACK := &"Attack"
 const ANIM_DEATH := &"Death"
 const ANIM_BLEND: float = 0.15
-## Horizontal speed above which the Run animation plays, in m/s.
 const RUN_THRESHOLD: float = 0.4
-const WINDUP_COLOR := Color(1.0, 0.55, 0.15, 0.55)
 const HURT_COLOR := Color(1.0, 1.0, 1.0, 0.5)
-## The hit still lands if the player is at most this far beyond `attack_range`.
-const HIT_TOLERANCE: float = 0.3
+const HOVER_COLOR := Color(1.0, 0.25, 0.2, 0.22)
 
-## Top horizontal speed, in m/s. Keep it below the player's so they can escape.
+## Name shown in the turn order and the combat log.
+@export var display_name: String = "Brute"
+@export var max_health: float = 18.0
+## Attacks must reach this to hit (d20 + bonus >= armor class).
+@export var armor_class: int = 12
+@export var initiative_bonus: int = 0
+@export var attack_bonus: int = 4
+## Damage on a hit, in dice notation.
+@export var damage: String = "1d8+2"
+## The enemy can attack the player within this horizontal distance, in m.
+@export var attack_range: float = 1.9
+## Meters the enemy can walk on its turn.
+@export var move_range: float = 5.0
+## Walking speed while it moves on its turn, in m/s.
 @export var speed: float = 3.5
-## How fast the enemy changes its horizontal velocity, in m/s².
-@export var acceleration: float = 20.0
-## The enemy stops once it is this close to the player (horizontal distance, in m).
-@export var stop_distance: float = 1.5
-## Starting (and maximum) health.
-@export var max_health: float = 100.0
-## Health removed from the player per hit.
-@export var attack_damage: float = 10.0
-## The enemy starts an attack within this horizontal distance, in m.
-## Keep it at or above `stop_distance`.
-@export var attack_range: float = 2.0
-## Seconds from the start of one attack to the start of the next.
-## Keep it at or above the Attack animation's length.
-@export var attack_cooldown: float = 1.2
+## The enemy notices the player within this distance (with line of sight), in m.
+@export var sight_range: float = 9.0
 ## Seconds into the Attack animation where the hit (or the cast) happens.
 @export var attack_hit_time: float = 0.46
-## Show the orange wind-up glow before the hit.
-@export var telegraph_attack: bool = true
 ## XP the player gets for killing this enemy.
 @export var xp_reward: int = 20
-## Height of the body's center above the node origin; projectiles aim here.
+## Height of the body's center above the node origin; attacks aim here.
 @export var aim_height: float = 0.8
 ## How fast the model turns toward where it moves or attacks.
 @export var turn_speed: float = 10.0
 ## Seconds the body stays on the ground after the Death animation ends.
 @export var corpse_time: float = 1.5
 
+var health: float
+var in_combat: bool = false
 var _target: Player
-var _health: float
-var _attack_cooldown_left: float = 0.0
+var _combat: CombatManager
 var _attacking: bool = false
-## Seconds until the attack's hit or cast; negative once it happened.
-var _effect_left: float = -1.0
-## Seconds until the Attack animation ends.
-var _attack_time_left: float = 0.0
+var _moving: bool = false
+var _move_goal: Vector3
+var _look_at: Vector3 = Vector3.ZERO
+var _sight_timer: float = 0.0
+var _hovered: bool = false
 var _overlay: StandardMaterial3D
 var _overlay_tween: Tween
 
@@ -76,41 +76,26 @@ var _overlay_tween: Tween
 @onready var _fill_width: float = (_health_fill.mesh as QuadMesh).size.x
 
 
-## Returns the living enemy closest to `from` within `max_distance` meters,
-## or null if there is none.
-static func find_nearest(tree: SceneTree, from: Vector3, max_distance: float = INF) -> Enemy:
-	var nearest: Enemy = null
-	var best_distance_sq: float = max_distance * max_distance
-	for node: Node in tree.get_nodes_in_group(&"enemy"):
-		var enemy := node as Enemy
-		if enemy == null or enemy.is_dead():
-			continue
-		var distance_sq: float = from.distance_squared_to(enemy.global_position)
-		if distance_sq < best_distance_sq:
-			best_distance_sq = distance_sq
-			nearest = enemy
-	return nearest
-
-
 func _ready() -> void:
 	_target = get_tree().get_first_node_in_group(&"player") as Player
-	_health = max_health
+	_combat = get_tree().get_first_node_in_group(&"combat") as CombatManager
+	health = max_health
 	_update_health_bar()
+	_sight_timer = randf() * 0.2
 
 	for anim_name: StringName in [ANIM_IDLE, ANIM_RUN]:
 		if _anim.has_animation(anim_name):
 			_anim.get_animation(anim_name).loop_mode = Animation.LOOP_LINEAR
 	_anim.play(ANIM_IDLE)
-	# Start the idle at a random point so a group of enemies doesn't move in sync.
+	# Start the idle at a random point so a group doesn't move in sync.
 	_anim.seek(randf() * _anim.current_animation_length, true)
 
-	# Wind-up glow and hurt flash: a transparent overlay on every mesh of this
-	# enemy's model, faded in and out, so the shared imported materials are
-	# never touched.
+	# Hover highlight and hurt flash: a transparent overlay on every mesh of
+	# this enemy's model, so the shared imported materials are never touched.
 	_overlay = StandardMaterial3D.new()
 	_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_overlay.albedo_color = Color(WINDUP_COLOR, 0.0)
+	_overlay.albedo_color = Color(HOVER_COLOR, 0.0)
 	for node: Node in _model.find_children("*", "MeshInstance3D", true, false):
 		(node as MeshInstance3D).material_overlay = _overlay
 
@@ -119,108 +104,169 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity += get_gravity() * delta
 
-	_attack_cooldown_left = maxf(_attack_cooldown_left - delta, 0.0)
-	if _attacking:
-		_update_attack(delta)
+	if not in_combat:
+		_watch_for_player(delta)
 
 	var target_velocity := Vector3.ZERO
-	var look := Vector3.ZERO
-	if _has_live_target():
-		var to_target: Vector3 = _target.global_position - global_position
-		to_target.y = 0.0
-		var distance: float = to_target.length()
-		look = to_target
-		if not _attacking:
-			if _wants_to_move(distance):
-				target_velocity = to_target.normalized() * speed
-			if _can_attack(distance) and _attack_cooldown_left <= 0.0:
-				_start_attack()
-
-	var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(target_velocity, acceleration * delta)
+	if _moving:
+		var to_goal: Vector3 = _move_goal - global_position
+		to_goal.y = 0.0
+		if to_goal.length() > 0.1:
+			target_velocity = to_goal.normalized() * minf(speed, to_goal.length() / delta)
+			_look_at = to_goal
+	var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(target_velocity, 30.0 * delta)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 	move_and_slide()
 
-	if look != Vector3.ZERO:
-		var target_yaw: float = atan2(look.x, look.z)
+	if _look_at != Vector3.ZERO:
+		var target_yaw: float = atan2(_look_at.x, _look_at.z)
 		_model.rotation.y = lerp_angle(_model.rotation.y, target_yaw, 1.0 - exp(-turn_speed * delta))
 	_update_animation()
 	_face_health_bar_to_camera()
 
 
+## Plays this enemy's turn: close in if needed, then attack if possible.
+func take_turn(target: Player) -> void:
+	if is_dead() or target.is_dead():
+		return
+	await _wait(0.3)
+	if _wants_to_close_in(_horizontal_distance(target.global_position)):
+		await _move_toward(target)
+	if not is_dead() and not target.is_dead() and _can_attack_from_here(_horizontal_distance(target.global_position)):
+		await _attack(target)
+	elif not is_dead():
+		_combat.log_line("%s moves closer." % display_name)
+	await _wait(0.25)
+
+
+func enter_combat() -> void:
+	in_combat = true
+
+
 func take_damage(amount: float) -> void:
 	if is_dead():
 		return
-	_health = maxf(_health - amount, 0.0)
+	health = maxf(health - amount, 0.0)
 	_update_health_bar()
-	if _health <= 0.0:
+	if health <= 0.0:
 		_die()
 	else:
-		_flash(HURT_COLOR, 0.0, 0.15)
+		_flash(HURT_COLOR)
 
 
 func is_dead() -> bool:
-	return _health <= 0.0 or is_queued_for_deletion()
+	return health <= 0.0 or is_queued_for_deletion()
 
 
 func get_aim_point() -> Vector3:
 	return global_position + Vector3.UP * aim_height
 
 
-## True while the enemy should walk toward the player, `distance` meters away.
-func _wants_to_move(distance: float) -> bool:
-	return distance > stop_distance
-
-
-## True when an attack may start against the player `distance` meters away.
-func _can_attack(distance: float) -> bool:
-	return distance <= attack_range
-
-
-## What the attack does at `attack_hit_time`: the melee hit.
-func _attack_effect() -> void:
-	if not _has_live_target():
+## Red tint while the mouse is over this enemy.
+func set_hovered(value: bool) -> void:
+	if _hovered == value or is_dead():
 		return
-	var to_target: Vector3 = _target.global_position - global_position
-	to_target.y = 0.0
-	if to_target.length() <= attack_range + HIT_TOLERANCE:
-		_target.take_damage(attack_damage, global_position)
-
-
-func _has_live_target() -> bool:
-	return is_instance_valid(_target) and not _target.is_dead()
-
-
-func _start_attack() -> void:
-	_attacking = true
-	_attack_cooldown_left = attack_cooldown
-	_effect_left = attack_hit_time
-	_attack_time_left = _anim.get_animation(ANIM_ATTACK).length
-	_anim.play(ANIM_ATTACK, ANIM_BLEND)
-	if telegraph_attack:
-		_flash(Color(WINDUP_COLOR, 0.0), WINDUP_COLOR.a, attack_hit_time, true)
-
-
-func _update_attack(delta: float) -> void:
-	if _effect_left >= 0.0:
-		_effect_left -= delta
-		if _effect_left < 0.0:
-			if telegraph_attack:
-				_flash(WINDUP_COLOR, 0.0, 0.2)
-			_attack_effect()
-	_attack_time_left -= delta
-	if _attack_time_left <= 0.0:
-		_attacking = false
-
-
-## Fades the overlay from `color` (its alpha ignored when `fade_in`) to
-## `to_alpha` over `duration` seconds.
-func _flash(color: Color, to_alpha: float, duration: float, fade_in: bool = false) -> void:
+	_hovered = value
 	if _overlay_tween:
 		_overlay_tween.kill()
-	_overlay.albedo_color = Color(color, 0.0) if fade_in else color
+	_overlay.albedo_color = HOVER_COLOR if value else Color(HOVER_COLOR, 0.0)
+
+
+## True while the enemy should walk toward the player, `distance` meters away.
+func _wants_to_close_in(distance: float) -> bool:
+	return distance > attack_range
+
+
+## True when it can attack the player `distance` meters away from where it stands.
+func _can_attack_from_here(distance: float) -> bool:
+	return distance <= attack_range + 0.15
+
+
+## How close it walks to the player before stopping, in m.
+func _stop_distance() -> float:
+	return attack_range - 0.3
+
+
+## The attack at `attack_hit_time`: a melee roll against the player.
+func _attack_effect(target: Player) -> void:
+	var roll: Dictionary = Dice.attack(attack_bonus, target.armor_class)
+	if roll["hit"]:
+		var dmg: Dictionary = Dice.roll(damage, roll["crit"])
+		_combat.log_line("%s hits you: %s. Damage %s = [color=#ff8080]%d[/color]" % [
+			display_name, roll["text"], dmg["text"], dmg["total"]])
+		target.take_damage(float(dmg["total"]), global_position)
+	else:
+		_combat.log_line("%s misses: %s" % [display_name, roll["text"]])
+
+
+func _attack(target: Player) -> void:
+	_attacking = true
+	_look_at = target.global_position - global_position
+	_look_at.y = 0.0
+	_anim.play(ANIM_ATTACK, ANIM_BLEND)
+	var length: float = _anim.get_animation(ANIM_ATTACK).length
+	await _wait(attack_hit_time)
+	if not is_dead():
+		await _attack_effect(target)
+	await _wait(maxf(length - attack_hit_time, 0.0))
+	_attacking = false
+
+
+## Walks straight toward the target, at most `move_range` meters, stopping at
+## `_stop_distance`. Returns when it arrives or gets stuck.
+func _move_toward(target: Player) -> void:
+	var to_target: Vector3 = target.global_position - global_position
+	to_target.y = 0.0
+	var walk: float = minf(move_range, to_target.length() - _stop_distance())
+	if walk <= 0.05:
+		return
+	_move_goal = global_position + to_target.normalized() * walk
+	_moving = true
+	var time_left: float = walk / speed + 1.0
+	while time_left > 0.0 and not is_dead():
+		await get_tree().physics_frame
+		time_left -= get_physics_process_delta_time()
+		var left: Vector3 = _move_goal - global_position
+		left.y = 0.0
+		if left.length() <= 0.1:
+			break
+	_moving = false
+
+
+func _watch_for_player(delta: float) -> void:
+	_sight_timer -= delta
+	if _sight_timer > 0.0:
+		return
+	_sight_timer = 0.2
+	if _combat == null or not is_instance_valid(_target) or _target.is_dead():
+		return
+	if _horizontal_distance(_target.global_position) > sight_range:
+		return
+	var eye: Vector3 = global_position + Vector3.UP * 1.4
+	if CombatManager.line_of_sight(get_world_3d(), eye, _target.global_position + Vector3.UP * 1.2):
+		_look_at = _target.global_position - global_position
+		_look_at.y = 0.0
+		var me: Array[Enemy] = [self]
+		_combat.start_combat(me, false)
+
+
+func _horizontal_distance(point: Vector3) -> float:
+	return Vector2(point.x - global_position.x, point.z - global_position.z).length()
+
+
+func _wait(seconds: float) -> void:
+	if seconds > 0.0:
+		await get_tree().create_timer(seconds, false, true).timeout
+
+
+func _flash(color: Color) -> void:
+	if _overlay_tween:
+		_overlay_tween.kill()
+	_overlay.albedo_color = color
+	var rest: Color = HOVER_COLOR if _hovered else Color(HOVER_COLOR, 0.0)
 	_overlay_tween = create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
-	_overlay_tween.tween_property(_overlay, "albedo_color:a", to_alpha, duration)
+	_overlay_tween.tween_property(_overlay, "albedo_color", rest, 0.2)
 
 
 func _update_animation() -> void:
@@ -232,13 +278,13 @@ func _update_animation() -> void:
 		_anim.play(wanted, ANIM_BLEND)
 
 
-## Plays Death, stops colliding and counting as an enemy, gives the player
-## XP, and frees the body after the animation plus `corpse_time`.
+## Plays Death, stops colliding, gives the player XP, tells the combat, and
+## frees the body after the animation plus `corpse_time`.
 func _die() -> void:
 	_attacking = false
+	_moving = false
 	remove_from_group(&"enemy")
 	collision_layer = 0
-	collision_mask = 1
 	_health_bar.visible = false
 	if _overlay_tween:
 		_overlay_tween.kill()
@@ -246,24 +292,25 @@ func _die() -> void:
 	velocity = Vector3.ZERO
 	set_physics_process(false)
 	_anim.play(ANIM_DEATH, ANIM_BLEND)
+	if _combat != null:
+		_combat.log_line("[color=#8fd18f]%s dies.[/color]" % display_name)
 	if is_instance_valid(_target):
 		_target.register_kill(xp_reward)
 	died.emit()
+	if _combat != null:
+		_combat.on_enemy_died()
 	var linger: float = _anim.get_animation(ANIM_DEATH).length + corpse_time
 	get_tree().create_timer(linger, false, true).timeout.connect(queue_free)
 
 
-## Shrinks the fill quad from the right, keeping its left edge in place.
 func _update_health_bar() -> void:
-	var ratio: float = clampf(_health / max_health, 0.0, 1.0)
+	var ratio: float = clampf(health / max_health, 0.0, 1.0)
 	_health_fill.visible = ratio > 0.0
 	if ratio > 0.0:
 		_health_fill.scale.x = ratio
 		_health_fill.position.x = -(1.0 - ratio) * _fill_width * 0.5
 
 
-## Done in the physics tick (not _process) so it plays well with physics
-## interpolation.
 func _face_health_bar_to_camera() -> void:
 	var camera: Camera3D = get_viewport().get_camera_3d()
 	if camera != null:

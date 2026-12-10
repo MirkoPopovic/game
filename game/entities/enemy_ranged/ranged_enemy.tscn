@@ -25,14 +25,17 @@ size = Vector2(1.12, 0.11)
 
 [node name="RangedEnemy" type="CharacterBody3D" groups=["enemy"]]
 script = ExtResource("1_script")
-speed = 3.0
-stop_distance = 0.0
-max_health = 70.0
-attack_damage = 8.0
+display_name = "Cultist"
+max_health = 14.0
+armor_class = 11
+initiative_bonus = 2
+attack_bonus = 4
+damage = "1d6+1"
 attack_range = 14.0
-attack_cooldown = 2.2
+move_range = 5.0
+speed = 3.0
+sight_range = 10.0
 attack_hit_time = 0.58
-telegraph_attack = false
 xp_reward = 30
 aim_height = 1.0
 

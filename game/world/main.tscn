@@ -4,7 +4,10 @@
 [ext_resource type="Script" path="res://world/follow_camera.gd" id="2_camera"]
 [ext_resource type="Script" path="res://ui/debug_overlay.gd" id="3_debug"]
 [ext_resource type="PackedScene" path="res://world/arena.tscn" id="4_arena"]
-[ext_resource type="Script" path="res://world/enemy_spawner.gd" id="5_spawner"]
+[ext_resource type="PackedScene" path="res://entities/enemy/enemy.tscn" id="5_brute"]
+[ext_resource type="PackedScene" path="res://entities/enemy_ranged/ranged_enemy.tscn" id="8_cultist"]
+[ext_resource type="Script" path="res://combat/combat_manager.gd" id="9_combat"]
+[ext_resource type="Script" path="res://ui/combat_hud.gd" id="10_combat_hud"]
 [ext_resource type="PackedScene" path="res://ui/hud.tscn" id="6_hud"]
 [ext_resource type="PackedScene" path="res://ui/game_over_menu.tscn" id="7_game_over"]
 
@@ -29,13 +32,40 @@ shadow_enabled = true
 
 [node name="Arena" parent="." instance=ExtResource("4_arena")]
 
+[node name="Combat" type="Node" parent="." node_paths=PackedStringArray("player")]
+script = ExtResource("9_combat")
+player = NodePath("../Player")
+
 [node name="Player" parent="." instance=ExtResource("1_player")]
 
 [node name="Enemies" type="Node3D" parent="."]
-script = ExtResource("5_spawner")
+
+[node name="Brute" parent="Enemies" instance=ExtResource("5_brute")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11, 0, -9)
+
+[node name="Brute2" parent="Enemies" instance=ExtResource("5_brute")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, 0, -12)
+
+[node name="Cultist" parent="Enemies" instance=ExtResource("8_cultist")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0, -21)
+
+[node name="Brute3" parent="Enemies" instance=ExtResource("5_brute")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 0, -17)
+
+[node name="Cultist2" parent="Enemies" instance=ExtResource("8_cultist")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -26, 0, -27)
+
+[node name="Cultist3" parent="Enemies" instance=ExtResource("8_cultist")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -21, 0, -30)
+
+[node name="Brute4" parent="Enemies" instance=ExtResource("5_brute")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -23, 0, -24)
+
+[node name="Cultist4" parent="Enemies" instance=ExtResource("8_cultist")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18, 0, 8)
 
 [node name="FollowCamera" type="Camera3D" parent="." node_paths=PackedStringArray("target")]
-fov = 70.0
+fov = 50.0
 script = ExtResource("2_camera")
 target = NodePath("../Player")
 
@@ -56,6 +86,11 @@ horizontal_alignment = 2
 
 [node name="HUD" parent="." node_paths=PackedStringArray("player") instance=ExtResource("6_hud")]
 player = NodePath("../Player")
+
+[node name="CombatHUD" type="CanvasLayer" parent="." node_paths=PackedStringArray("player", "combat")]
+script = ExtResource("10_combat_hud")
+player = NodePath("../Player")
+combat = NodePath("../Combat")
 
 [node name="GameOverMenu" parent="." node_paths=PackedStringArray("player") instance=ExtResource("7_game_over")]
 player = NodePath("../Player")
