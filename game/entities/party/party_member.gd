@@ -78,6 +78,8 @@ var _attacking: bool = false
 var _attack_direction: Vector3 = Vector3.BACK
 var _walk_input: Vector3 = Vector3.ZERO
 var _has_move_target: bool = false
+## Seconds the current walk has made almost no progress (blocked by someone).
+var _stuck_time: float = 0.0
 var _path: PackedVector3Array = PackedVector3Array()
 var _path_index: int = 0
 var _preview_path: PackedVector3Array = PackedVector3Array()
@@ -173,6 +175,7 @@ func _physics_process(delta: float) -> void:
 
 	var before: Vector3 = global_position
 	move_and_slide()
+	_check_stuck(delta, before)
 	if in_combat and my_turn:
 		var moved: float = Vector2(global_position.x - before.x, global_position.z - before.z).length()
 		if moved > 0.0001:
@@ -199,7 +202,24 @@ func walk_to(point: Vector3) -> void:
 		return
 	_path = _combat.find_path(global_position, point)
 	_path_index = 1
+	_stuck_time = 0.0
 	_has_move_target = _path.size() >= 2
+
+
+## Gives up a walk that has been blocked (e.g. by a character standing on the
+## path) for half a second, so the walk always ends.
+func _check_stuck(delta: float, before: Vector3) -> void:
+	if not _has_move_target:
+		_stuck_time = 0.0
+		return
+	var moved: float = Vector2(global_position.x - before.x, global_position.z - before.z).length()
+	if moved < speed * delta * 0.1:
+		_stuck_time += delta
+		if _stuck_time > 0.5:
+			_has_move_target = false
+			_stuck_time = 0.0
+	else:
+		_stuck_time = 0.0
 
 
 ## Walks in a world direction while it is set (WASD); zero stops.

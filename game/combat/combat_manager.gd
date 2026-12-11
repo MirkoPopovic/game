@@ -127,17 +127,24 @@ static func path_length(path: PackedVector3Array) -> float:
 	return total
 
 
-## The first thing between `from` and `to` other than `shooter` and
-## `target`: an enemy, a party member or an obstacle. Returns null when the shot
-## is clear.
+## The first thing between `from` and `to` that blocks a shot by `shooter`
+## at `target`: an obstacle or a character of the other side. The shooter's
+## allies never block (party members shoot through each other, enemies
+## through other enemies). Returns null when the shot is clear.
 static func shot_blocker(world: World3D, from: Vector3, to: Vector3, shooter: CollisionObject3D,
 		target: CollisionObject3D) -> Object:
 	var exclude: Array[RID] = [shooter.get_rid(), target.get_rid()]
-	var hit: Dictionary = world.direct_space_state.intersect_ray(
-			PhysicsRayQueryParameters3D.create(from, to, 0xFFFFFFFF, exclude))
-	if hit.is_empty():
-		return null
-	return hit["collider"]
+	var space: PhysicsDirectSpaceState3D = world.direct_space_state
+	for _i: int in 8:
+		var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, 0xFFFFFFFF, exclude))
+		if hit.is_empty():
+			return null
+		var collider: Object = hit["collider"]
+		if (shooter is PartyMember and collider is PartyMember) or (shooter is Enemy and collider is Enemy):
+			exclude.append(hit["rid"] as RID)
+			continue
+		return collider
+	return null
 
 
 ## How to name a blocker in a message.
@@ -242,7 +249,11 @@ func _check_victory() -> void:
 	if not in_combat:
 		return
 	for combatant: Node3D in order:
-		if combatant is Enemy and is_instance_valid(combatant) and not _is_dead(combatant):
+		# Dead enemies are freed a moment after they fall, so check validity
+		# first: "is" on a freed object is an error and would stop this check.
+		if not is_instance_valid(combatant):
+			continue
+		if combatant is Enemy and not _is_dead(combatant):
 			return
 	in_combat = false
 	log_line("[color=#8fd18f][b]Victory.[/b][/color] Back to exploring.")
