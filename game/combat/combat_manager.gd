@@ -31,7 +31,7 @@ signal attack_rolled(attacker: String, target: String, roll: Dictionary, damage:
 ## Enemies this close (in meters) to one that starts a fight join it.
 @export var join_radius: float = 12.0
 ## Party members this close (in meters) to the member who starts a fight join it.
-@export var party_join_radius: float = 12.0
+@export var party_join_radius: float = 6.0
 
 var in_combat: bool = false
 var current: Node3D
