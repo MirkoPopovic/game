@@ -260,7 +260,7 @@ func select_ability(index: int) -> void:
 func enter_combat() -> void:
 	in_combat = true
 	my_turn = false
-	_has_move_target = false
+	_clear_path()
 	_walk_input = Vector3.ZERO
 	velocity.x = 0.0
 	velocity.z = 0.0
@@ -269,6 +269,7 @@ func enter_combat() -> void:
 
 func exit_combat() -> void:
 	in_combat = false
+	_clear_path()
 	var was_my_turn: bool = my_turn
 	my_turn = false
 	selected_ability = NO_ABILITY
@@ -291,7 +292,7 @@ func end_turn() -> void:
 	if not in_combat or not my_turn or _attacking:
 		return
 	my_turn = false
-	_has_move_target = false
+	_clear_path()
 	selected_ability = NO_ABILITY
 	velocity.x = 0.0
 	velocity.z = 0.0
@@ -543,7 +544,7 @@ func _die() -> void:
 	var was_my_turn: bool = my_turn
 	my_turn = false
 	_attacking = false
-	_has_move_target = false
+	_clear_path()
 	selected_ability = NO_ABILITY
 	collision_layer = 0
 	_anim.play(ANIM_DEATH, ANIM_BLEND)
@@ -552,6 +553,20 @@ func _die() -> void:
 	died.emit()
 	if was_my_turn:
 		turn_ended.emit()
+
+
+## Stops the walk and removes every line this member draws: the walked path,
+## its marker and the preview to the mouse.
+func _clear_path() -> void:
+	_has_move_target = false
+	_path = PackedVector3Array()
+	_path_index = 0
+	move_preview["visible"] = false
+	_preview_goal = Vector3(INF, INF, INF)
+	if _path_mesh != null:
+		_path_mesh.clear_surfaces()
+		_path_line.visible = false
+		_marker.visible = false
 
 
 func _path_direction() -> Vector3:
@@ -678,6 +693,10 @@ func _build_path_line() -> void:
 ## member's turn, the preview path. In combat the part that can be walked
 ## this turn is blue, the rest red.
 func _draw_path() -> void:
+	# The preview is only updated for the member being controlled; once this
+	# member's turn is over (or outside combat) drop it so no stale line stays.
+	if not (in_combat and my_turn):
+		move_preview["visible"] = false
 	var path := PackedVector3Array()
 	if _has_move_target:
 		path = _remaining_path()
