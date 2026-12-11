@@ -695,7 +695,7 @@ func _build_path_line() -> void:
 func _draw_path() -> void:
 	# The preview is only updated for the member being controlled; once this
 	# member's turn is over (or outside combat) drop it so no stale line stays.
-	if not (in_combat and my_turn):
+	if not (in_combat and my_turn and _combat != null and _combat.current == self):
 		move_preview["visible"] = false
 	var path := PackedVector3Array()
 	if _has_move_target:

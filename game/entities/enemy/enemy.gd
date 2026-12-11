@@ -109,7 +109,7 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity += get_gravity() * delta
 
-	if not in_combat:
+	if not is_dead():
 		_watch_for_party(delta)
 
 	var target_velocity := Vector3.ZERO
@@ -139,7 +139,7 @@ func _physics_process(delta: float) -> void:
 func take_turn(party: Party) -> void:
 	if is_dead():
 		return
-	var target: PartyMember = party.nearest_member(global_position)
+	var target: PartyMember = party.nearest_member(global_position, true)
 	if target == null:
 		return
 	_target = target
@@ -155,6 +155,14 @@ func take_turn(party: Party) -> void:
 
 func enter_combat() -> void:
 	in_combat = true
+
+
+## Back to standing guard (when everyone it fought has fallen); it can
+## notice the party again.
+func exit_combat() -> void:
+	in_combat = false
+	_attacking = false
+	_moving = false
 
 
 ## `attacker` (optional) gets the kill counted.
@@ -252,6 +260,9 @@ func _move_toward(target: PartyMember) -> void:
 	_moving = false
 
 
+## Looks for party members within `sight_range` and in line of sight. Out
+## of combat, seeing one starts a fight; in a fight, a member who is not in
+## it yet is pulled in.
 func _watch_for_party(delta: float) -> void:
 	_sight_timer -= delta
 	if _sight_timer > 0.0:
@@ -259,15 +270,22 @@ func _watch_for_party(delta: float) -> void:
 	_sight_timer = 0.2
 	if _combat == null or _party == null:
 		return
-	var seen: PartyMember = _party.nearest_member(global_position)
-	if seen == null or _horizontal_distance(seen.global_position) > sight_range:
-		return
 	var eye: Vector3 = global_position + Vector3.UP * 1.4
-	if CombatManager.line_of_sight(get_world_3d(), eye, seen.global_position + Vector3.UP * 1.2):
-		_look_at = seen.global_position - global_position
-		_look_at.y = 0.0
-		var me: Array[Enemy] = [self]
-		_combat.start_combat(me, null)
+	for member: PartyMember in _party.living_members():
+		if in_combat and member.in_combat:
+			continue
+		if _horizontal_distance(member.global_position) > sight_range:
+			continue
+		if not CombatManager.line_of_sight(get_world_3d(), eye, member.global_position + Vector3.UP * 1.2):
+			continue
+		if in_combat:
+			_combat.join_member(member)
+		else:
+			_look_at = member.global_position - global_position
+			_look_at.y = 0.0
+			var me: Array[Enemy] = [self]
+			_combat.start_combat(me, null, member)
+		return
 
 
 func _horizontal_distance(point: Vector3) -> float:

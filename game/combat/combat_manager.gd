@@ -4,8 +4,10 @@ extends Node
 ##
 ## Combat starts when an enemy notices a party member or a member attacks one
 ## (`start_combat`). Every living enemy within `join_radius` of the ones that
-## started it joins, so a whole group fights together, and so does every
-## living party member. Everyone rolls initiative (d20 + bonus) once, and
+## started it joins, so a whole group fights together. Of the party, only
+## the members within `party_join_radius` of the member who started it (who
+## attacked, or who was seen) join; the others stay out and join only if an
+## enemy notices them during the fight. Everyone rolls initiative (d20 + bonus) once, and
 ## turns go in that order, round after round, until all enemies in the fight
 ## are dead (back to exploring) or the whole party has fallen. Fallen members
 ## are skipped. An enemy that notices the party during a fight joins at the
@@ -28,6 +30,8 @@ signal attack_rolled(attacker: String, target: String, roll: Dictionary, damage:
 @export var party: Party
 ## Enemies this close (in meters) to one that starts a fight join it.
 @export var join_radius: float = 12.0
+## Party members this close (in meters) to the member who starts a fight join it.
+@export var party_join_radius: float = 12.0
 
 var in_combat: bool = false
 var current: Node3D
@@ -45,12 +49,15 @@ func _ready() -> void:
 
 
 ## Starts a fight with `triggers` and their nearby allies. If combat is
-## already running, they join it instead. `first` is the party member who
-## attacked first and gets the first turn, or null when the enemies started it.
-func start_combat(triggers: Array[Enemy], first: PartyMember) -> void:
+## already running, they join it instead (with `spotted`). `first` is the
+## party member who attacked first and gets the first turn, or null when the
+## enemies started it; `spotted` is the member the enemy saw.
+func start_combat(triggers: Array[Enemy], first: PartyMember, spotted: PartyMember = null) -> void:
 	if in_combat:
 		for enemy: Enemy in triggers:
 			join(enemy)
+		if spotted != null:
+			join_member(spotted)
 		return
 	if party == null or party.living_members().is_empty():
 		return
@@ -69,8 +76,14 @@ func start_combat(triggers: Array[Enemy], first: PartyMember) -> void:
 				enemies.append(enemy)
 				break
 
-	log_line("[b]Combat![/b]" + (" %s strikes first." % first.display_name if first != null else " You have been spotted."))
+	var anchor: PartyMember = first if first != null else spotted
+	if anchor == null:
+		anchor = party.nearest_member(triggers[0].global_position)
+	log_line("[b]Combat![/b]" + (" %s strikes first." % first.display_name if first != null
+			else " %s has been spotted." % anchor.display_name))
 	for member: PartyMember in party.living_members():
+		if member != anchor and member.global_position.distance_to(anchor.global_position) > party_join_radius:
+			continue
 		_add_combatant(member, member.initiative_bonus(), 100 if member == first else 0)
 		member.enter_combat()
 	for enemy: Enemy in enemies:
@@ -89,6 +102,17 @@ func join(enemy: Enemy) -> void:
 	order.append(enemy)
 	enemy.enter_combat()
 	log_line("%s joins the fight." % enemy.display_name)
+	order_changed.emit()
+
+
+## Adds a party member to a running fight, at the end of the turn order.
+func join_member(member: PartyMember) -> void:
+	if not in_combat or member.is_dead() or order.has(member):
+		return
+	_initiative[member] = -1000 + order.size()
+	order.append(member)
+	member.enter_combat()
+	log_line("%s joins the fight." % member.display_name)
 	order_changed.emit()
 
 
@@ -257,6 +281,25 @@ func _check_victory() -> void:
 			return
 	in_combat = false
 	log_line("[color=#8fd18f][b]Victory.[/b][/color] Back to exploring.")
+	for member: PartyMember in party.members:
+		member.exit_combat()
+	combat_ended.emit()
+
+
+## Called by the party when a member falls. If every member in the fight
+## has fallen but others are still alive, the fight ends: the enemies go
+## back to standing guard and the run goes on.
+func on_member_died() -> void:
+	if not in_combat:
+		return
+	for combatant: Node3D in order:
+		if is_instance_valid(combatant) and combatant is PartyMember and not _is_dead(combatant):
+			return
+	in_combat = false
+	log_line("[color=#ff7070][b]Everyone in the fight has fallen.[/b][/color]")
+	for combatant: Node3D in order:
+		if is_instance_valid(combatant) and combatant is Enemy:
+			(combatant as Enemy).exit_combat()
 	for member: PartyMember in party.members:
 		member.exit_combat()
 	combat_ended.emit()

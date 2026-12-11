@@ -57,8 +57,12 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	_update_mouse()
 	var controlled: PartyMember = controlled_member()
-	if controlled != null:
-		controlled.update_preview(_mouse_on_ground, _mouse_ground, hovered_enemy != null)
+	for member: PartyMember in members:
+		if member == controlled:
+			member.update_preview(_mouse_on_ground, _mouse_ground, hovered_enemy != null)
+		else:
+			# Only the controlled member may show the line to the mouse.
+			member.update_preview(false, Vector3.ZERO, false)
 		if camera != null and camera.target != controlled:
 			camera.target = controlled
 	_update_wasd()
@@ -152,12 +156,13 @@ func living_members() -> Array[PartyMember]:
 	return out
 
 
-## The living member closest to `point`, or null.
-func nearest_member(point: Vector3) -> PartyMember:
+## The living member closest to `point`, or null. With `in_combat_only`
+## only members taking part in the fight count.
+func nearest_member(point: Vector3, in_combat_only: bool = false) -> PartyMember:
 	var best: PartyMember = null
 	var best_distance: float = INF
 	for member: PartyMember in members:
-		if member.is_dead():
+		if member.is_dead() or (in_combat_only and not member.in_combat):
 			continue
 		var d: float = member.global_position.distance_squared_to(point)
 		if d < best_distance:
@@ -254,6 +259,8 @@ func _on_member_died() -> void:
 	if living_members().is_empty():
 		wiped.emit()
 		return
+	if _combat != null:
+		_combat.on_member_died()
 	# Keep at least one living member selected.
 	if selected_members().is_empty():
 		select_only(living_members()[0])
