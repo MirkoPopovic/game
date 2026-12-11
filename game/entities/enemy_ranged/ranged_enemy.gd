@@ -1,17 +1,17 @@
 class_name RangedEnemy
 extends Enemy
-## Ranged enemy (the cultist). On its turn it casts a bolt if the player is
+## Ranged enemy (the cultist). On its turn it casts a bolt if its target (the nearest party member) is
 ## within `attack_range` and in line of sight; otherwise it walks closer
 ## (stopping about `preferred_distance` away) and casts if it then can.
 ## It only casts with a clear shot: another enemy or an obstacle in the way
 ## blocks it, and then it walks closer instead. The bolt is a d20 roll like
-## any attack; it flies to the player either way, and a miss flies past.
+## any attack; it flies to the target either way, and a miss flies past.
 
 const BOLT_SCENE: PackedScene = preload("res://entities/enemy_ranged/spell_bolt.tscn")
 const CAST_OFFSET := Vector3(0.0, 1.2, 0.0)
 const BOLT_SPEED: float = 14.0
 
-## Where it stops when walking closer, in m from the player.
+## Where it stops when walking closer, in m from its target.
 @export var preferred_distance: float = 9.0
 
 @onready var _cast_point: Node3D = _model.find_child("CastPoint") as Node3D
@@ -29,26 +29,26 @@ func _stop_distance() -> float:
 	return preferred_distance
 
 
-func _attack_effect(target: Player) -> void:
-	var roll: Dictionary = Dice.attack(attack_bonus, target.armor_class)
+func _attack_effect(target: PartyMember) -> void:
+	var roll: Dictionary = Dice.attack(attack_bonus, target.armor_class())
 	var dmg: Dictionary = Dice.roll(damage, roll["crit"]) if roll["hit"] else {}
-	_combat.report_attack(display_name, "You", roll, dmg)
+	_combat.report_attack(display_name, target.display_name, roll, dmg)
 	var origin: Vector3 = _cast_point.global_position if _cast_point != null else global_position + CAST_OFFSET
 	var chest: Vector3 = target.global_position + Vector3.UP * 1.1
 	var aim: Vector3 = chest
 	if not roll["hit"]:
-		# Fly past the player's shoulder and a few meters beyond.
+		# Fly past the target's shoulder and a few meters beyond.
 		var side: Vector3 = (chest - origin).cross(Vector3.UP).normalized() * 0.9
 		aim = chest + side + (chest - origin).normalized() * 4.0
 	await _combat.fly_projectile(BOLT_SCENE, origin, aim, BOLT_SPEED)
 	if target.is_dead():
 		return
 	if roll["hit"]:
-		_combat.log_line("%s's bolt hits you: %s. Damage %s = [color=#ff8080]%d[/color]" % [
-			display_name, roll["text"], dmg["text"], dmg["total"]])
+		_combat.log_line("%s's bolt hits %s: %s. Damage %s = [color=#ff8080]%d[/color]" % [
+			display_name, target.display_name, roll["text"], dmg["text"], dmg["total"]])
 		target.take_damage(float(dmg["total"]), global_position)
 	else:
-		_combat.log_line("%s's bolt misses: %s" % [display_name, roll["text"]])
+		_combat.log_line("%s's bolt misses %s: %s" % [display_name, target.display_name, roll["text"]])
 
 
 func _can_see_target() -> bool:

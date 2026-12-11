@@ -2,17 +2,18 @@ class_name CombatManager
 extends Node
 ## Runs turn-based combat. Outside combat everything moves in real time.
 ##
-## Combat starts when an enemy notices the player or the player attacks one
+## Combat starts when an enemy notices a party member or a member attacks one
 ## (`start_combat`). Every living enemy within `join_radius` of the ones that
-## started it joins, so a whole group fights together. Everyone rolls
-## initiative (d20 + bonus) once, and turns go in that order, round after
-## round, until all enemies in the fight are dead (back to exploring) or the
-## player dies. An enemy that notices the player during a fight joins at the
+## started it joins, so a whole group fights together, and so does every
+## living party member. Everyone rolls initiative (d20 + bonus) once, and
+## turns go in that order, round after round, until all enemies in the fight
+## are dead (back to exploring) or the whole party has fallen. Fallen members
+## are skipped. An enemy that notices the party during a fight joins at the
 ## end of the order.
 
 signal combat_started
 signal combat_ended
-## Emitted when a new turn begins; `combatant` is the Player or an Enemy.
+## Emitted when a new turn begins; `combatant` is a PartyMember or an Enemy.
 signal turn_started(combatant: Node3D)
 ## Emitted when combatants are added or the round changes.
 signal order_changed
@@ -24,7 +25,7 @@ signal notified(text: String)
 ## from Dice.roll (empty on a miss).
 signal attack_rolled(attacker: String, target: String, roll: Dictionary, damage: Dictionary)
 
-@export var player: Player
+@export var party: Party
 ## Enemies this close (in meters) to one that starts a fight join it.
 @export var join_radius: float = 12.0
 
@@ -39,19 +40,19 @@ var _turn_index: int = 0
 
 func _ready() -> void:
 	add_to_group(&"combat")
-	if player != null:
-		player.died.connect(_on_player_died)
+	if party != null:
+		party.wiped.connect(_on_party_wiped)
 
 
 ## Starts a fight with `triggers` and their nearby allies. If combat is
-## already running, they join it instead. `player_first` gives the player the
-## first turn (they started the fight).
-func start_combat(triggers: Array[Enemy], player_first: bool) -> void:
+## already running, they join it instead. `first` is the party member who
+## attacked first and gets the first turn, or null when the enemies started it.
+func start_combat(triggers: Array[Enemy], first: PartyMember) -> void:
 	if in_combat:
 		for enemy: Enemy in triggers:
 			join(enemy)
 		return
-	if player == null or player.is_dead():
+	if party == null or party.living_members().is_empty():
 		return
 	in_combat = true
 	round_number = 1
@@ -68,12 +69,13 @@ func start_combat(triggers: Array[Enemy], player_first: bool) -> void:
 				enemies.append(enemy)
 				break
 
-	log_line("[b]Combat![/b]" + (" You strike first." if player_first else " You have been spotted."))
-	_add_combatant(player, player.initiative_bonus, 100 if player_first else 0)
+	log_line("[b]Combat![/b]" + (" %s strikes first." % first.display_name if first != null else " You have been spotted."))
+	for member: PartyMember in party.living_members():
+		_add_combatant(member, member.initiative_bonus(), 100 if member == first else 0)
+		member.enter_combat()
 	for enemy: Enemy in enemies:
 		_add_combatant(enemy, enemy.initiative_bonus, 0)
 		enemy.enter_combat()
-	player.enter_combat()
 	combat_started.emit()
 	order_changed.emit()
 	_run()
@@ -90,8 +92,9 @@ func join(enemy: Enemy) -> void:
 	order_changed.emit()
 
 
-func is_players_turn() -> bool:
-	return in_combat and current == player
+## True while a party member is taking its turn.
+func is_party_turn() -> bool:
+	return in_combat and current is PartyMember
 
 
 func log_line(text: String) -> void:
@@ -125,7 +128,7 @@ static func path_length(path: PackedVector3Array) -> float:
 
 
 ## The first thing between `from` and `to` other than `shooter` and
-## `target`: an enemy, the player or an obstacle. Returns null when the shot
+## `target`: an enemy, a party member or an obstacle. Returns null when the shot
 ## is clear.
 static func shot_blocker(world: World3D, from: Vector3, to: Vector3, shooter: CollisionObject3D,
 		target: CollisionObject3D) -> Object:
@@ -141,13 +144,13 @@ static func shot_blocker(world: World3D, from: Vector3, to: Vector3, shooter: Co
 static func describe_blocker(blocker: Object) -> String:
 	if blocker is Enemy:
 		return (blocker as Enemy).display_name
-	if blocker is Player:
-		return "you"
+	if blocker is PartyMember:
+		return (blocker as PartyMember).display_name
 	return "an obstacle"
 
 
 ## True if nothing but characters is between `from` and `to`. Characters
-## (the player, enemies) never block line of sight.
+## (party members, enemies) never block line of sight.
 static func line_of_sight(world: World3D, from: Vector3, to: Vector3) -> bool:
 	var exclude: Array[RID] = []
 	var space: PhysicsDirectSpaceState3D = world.direct_space_state
@@ -169,6 +172,8 @@ func fly_projectile(scene: PackedScene, from: Vector3, to: Vector3, speed: float
 	visual.set_script(null)
 	get_parent().add_child(visual)
 	visual.global_position = from
+	if from.distance_squared_to(to) > 0.0001:
+		visual.look_at(to, Vector3.UP if absf((to - from).normalized().y) < 0.99 else Vector3.FORWARD)
 	visual.reset_physics_interpolation()
 	var duration: float = maxf(from.distance_to(to) / maxf(speed, 0.1), 0.05)
 	var tween: Tween = visual.create_tween()
@@ -179,20 +184,29 @@ func fly_projectile(scene: PackedScene, from: Vector3, to: Vector3, speed: float
 
 func _add_combatant(combatant: Node3D, bonus: int, extra: int) -> void:
 	var roll: Dictionary = Dice.roll("1d20+%d" % bonus)
-	var name_text: String = "You" if combatant == player else (combatant as Enemy).display_name
+	var name_text: String = combatant_name(combatant)
 	log_line("  %s: initiative %s = %d" % [name_text, roll["text"], roll["total"]])
 	_initiative[combatant] = int(roll["total"]) + extra
 	order.append(combatant)
-	# Highest first; on a tie the player goes first.
+	# Highest first; on a tie the party goes first.
 	order.sort_custom(func(a: Node3D, b: Node3D) -> bool:
 		var ia: int = _initiative[a]
 		var ib: int = _initiative[b]
 		if ia == ib:
-			return a == player
+			return a is PartyMember and not b is PartyMember
 		return ia > ib)
 
 
-## The turn loop. Each combatant's turn is awaited: the player ends theirs
+## Name of a combatant for the log and the HUD.
+static func combatant_name(combatant: Node3D) -> String:
+	if combatant is PartyMember:
+		return (combatant as PartyMember).display_name
+	if combatant is Enemy:
+		return (combatant as Enemy).display_name
+	return "?"
+
+
+## The turn loop. Each combatant's turn is awaited: a party member ends its
 ## with `end_turn`, enemies return when their `take_turn` is done.
 func _run() -> void:
 	_turn_index = 0
@@ -207,18 +221,19 @@ func _run() -> void:
 			continue
 		current = combatant
 		turn_started.emit(combatant)
-		if combatant == player:
-			player.begin_turn()
-			await player.turn_ended
+		if combatant is PartyMember:
+			var member := combatant as PartyMember
+			member.begin_turn()
+			await member.turn_ended
 		else:
-			await (combatant as Enemy).take_turn(player)
+			await (combatant as Enemy).take_turn(party)
 		_check_victory()
 	current = null
 
 
 func _is_dead(combatant: Node3D) -> bool:
-	if combatant == player:
-		return player.is_dead()
+	if combatant is PartyMember:
+		return (combatant as PartyMember).is_dead()
 	return (combatant as Enemy).is_dead()
 
 
@@ -227,11 +242,12 @@ func _check_victory() -> void:
 	if not in_combat:
 		return
 	for combatant: Node3D in order:
-		if combatant != player and is_instance_valid(combatant) and not _is_dead(combatant):
+		if combatant is Enemy and is_instance_valid(combatant) and not _is_dead(combatant):
 			return
 	in_combat = false
 	log_line("[color=#8fd18f][b]Victory.[/b][/color] Back to exploring.")
-	player.exit_combat()
+	for member: PartyMember in party.members:
+		member.exit_combat()
 	combat_ended.emit()
 
 
@@ -240,8 +256,8 @@ func on_enemy_died() -> void:
 	_check_victory()
 
 
-func _on_player_died() -> void:
+func _on_party_wiped() -> void:
 	if in_combat:
-		log_line("[color=#ff7070][b]You died.[/b][/color]")
+		log_line("[color=#ff7070][b]The whole party has fallen.[/b][/color]")
 	in_combat = false
 	combat_ended.emit()

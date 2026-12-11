@@ -2,10 +2,11 @@ extends CanvasLayer
 ## Combat UI, built in code:
 ## - top center: turn order for the current round (the active one
 ##   highlighted) and whose turn it is;
-## - bottom center: the action bar. Attack buttons (Sword, Fireball; keys 1
-##   and 2) are always there, and hovering one shows its damage, cost, range
-##   and hit bonus. On the player's turn the bar also shows the action (a
-##   pip) and the movement left (a bar with the meters). What a hovered or
+## - bottom center: the action bar of the member being controlled (the
+##   leader of the selection, or in combat the member whose turn it is): its
+##   ability buttons (keys 1, 2), and hovering one shows its damage, cost,
+##   range and hit bonus. On a member's turn the bar also shows the action
+##   (a pip) and the movement left (a bar with the meters). What a hovered or
 ##   chosen attack, a hovered path or the walk in progress will use is shown
 ##   in yellow on them: the pip blinks, the bar marks the meters it costs;
 ## - middle of the screen: short messages, e.g. why an attack can't happen;
@@ -15,7 +16,7 @@ extends CanvasLayer
 ## - next to the mouse: the hovered enemy's health and armor class and the
 ##   hit chance of the chosen attack, or the length of the path preview.
 
-@export var player: Player
+@export var party: Party
 @export var combat: CombatManager
 
 const PANEL_COLOR := Color(0.06, 0.07, 0.1, 0.8)
@@ -32,8 +33,11 @@ var _turn_label: Label
 var _round_label: Label
 var _top: VBoxContainer
 var _bar: PanelContainer
-var _sword_button: Button
-var _fire_button: Button
+## The member the bar shows (the one being controlled).
+var player: PartyMember
+var _ability_row: HBoxContainer
+var _ability_buttons: Array[Button] = []
+var _name_label: Label
 var _turn_info: HBoxContainer
 var _move_bar: Control
 var _move_label: Label
@@ -74,9 +78,37 @@ func _ready() -> void:
 		combat.combat_ended.connect(_refresh)
 		combat.turn_started.connect(func(_c: Node3D) -> void: _refresh())
 		combat.order_changed.connect(_refresh)
+		combat.turn_started.connect(func(_c: Node3D) -> void: _rebind())
+		combat.combat_ended.connect(_rebind)
+	if party != null:
+		party.selection_changed.connect(_rebind)
+	_rebind()
+	_refresh()
+
+
+## Points the bar at the member being controlled now, and rebuilds its
+## ability buttons when that changes.
+func _rebind() -> void:
+	var member: PartyMember = party.controlled_member() if party != null else null
+	if member == player:
+		_refresh_bar()
+		return
+	if player != null and is_instance_valid(player) and player.turn_state_changed.is_connected(_refresh_bar):
+		player.turn_state_changed.disconnect(_refresh_bar)
+	player = member
 	if player != null:
 		player.turn_state_changed.connect(_refresh_bar)
-	_refresh()
+	for button: Button in _ability_buttons:
+		button.queue_free()
+	_ability_buttons.clear()
+	_ability_tip.visible = false
+	if player != null:
+		_name_label.text = player.display_name
+		for i: int in player.abilities.size():
+			var button: Button = _attack_button("%d  %s" % [i + 1, player.abilities[i]["name"]], i)
+			_ability_row.add_child(button)
+			_ability_buttons.append(button)
+	_refresh_bar()
 
 
 func _process(delta: float) -> void:
@@ -122,10 +154,12 @@ func _build() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	_bar.add_child(row)
-	_sword_button = _attack_button("1  Sword", Player.Attack.MELEE)
-	row.add_child(_sword_button)
-	_fire_button = _attack_button("2  Fireball", Player.Attack.FIREBALL)
-	row.add_child(_fire_button)
+	_name_label = _label("", 15, ACTIVE_COLOR)
+	_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(_name_label)
+	_ability_row = HBoxContainer.new()
+	_ability_row.add_theme_constant_override("separation", 8)
+	row.add_child(_ability_row)
 	_turn_info = HBoxContainer.new()
 	_turn_info.add_theme_constant_override("separation", 12)
 	row.add_child(_turn_info)
@@ -160,11 +194,13 @@ func _build() -> void:
 	_end_button = Button.new()
 	_end_button.text = "End turn (Space)"
 	_end_button.focus_mode = Control.FOCUS_NONE
-	_end_button.pressed.connect(func() -> void: player.end_turn())
+	_end_button.pressed.connect(func() -> void:
+		if player != null:
+			player.end_turn())
 	_turn_info.add_child(_end_button)
 
 	# Controls hint (just above the bar)
-	_hint = _label("Right click: walk · choose an attack (1 / 2), then left click an enemy · Esc: cancel · Q/E: turn camera · wheel: zoom",
+	_hint = _label("Portraits / F1-F4: choose who you control (Shift: add, Ctrl+A: all) · Right click: walk · 1 / 2 then left click an enemy: attack · Esc: cancel · Q/E, wheel: camera",
 			12, Color(0.9, 0.9, 0.95, 0.85))
 	_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_hint.offset_bottom = -64.0
@@ -306,27 +342,35 @@ func _attack_button(text: String, kind: int) -> Button:
 	button.custom_minimum_size = Vector2(110, 40)
 	button.add_theme_font_size_override("font_size", 15)
 	button.pressed.connect(func() -> void:
-		player.select_attack(kind)
+		if player != null:
+			player.select_ability(kind)
 		_refresh_bar())
 	button.mouse_entered.connect(func() -> void: _show_ability_tip(kind))
 	button.mouse_exited.connect(func() -> void:
 		_ability_tip.visible = false
-		player.hovered_attack = Player.NO_ATTACK)
+		if player != null:
+			player.hovered_ability = PartyMember.NO_ABILITY)
 	return button
 
 
-## Damage (with its range of results), cost, reach and hit bonus of an attack.
+## Damage (with its range of results), cost, reach and hit bonus of an ability.
 func _show_ability_tip(kind: int) -> void:
-	player.hovered_attack = kind
-	var melee: bool = kind == Player.Attack.MELEE
-	var dice: String = player.melee_damage if melee else player.fireball_damage
-	var span: Vector2i = _dice_span(dice)
-	var text: String = "[b]%s[/b]\n" % ("Sword" if melee else "Fireball")
-	text += "Damage: [color=#ffd080]%s[/color]  (%d–%d, x2 dice on a critical)\n" % [dice, span.x, span.y]
-	text += "Cost: [color=#ffd25a]1 action[/color]\n"
-	text += "Range: %.1f m%s\n" % [player.melee_range if melee else player.fireball_range,
-			"" if melee else ", needs a clear shot (enemies and obstacles block it)"]
-	text += "To hit: d20 + %d against the target's AC" % player.attack_bonus
+	if player == null or kind >= player.abilities.size():
+		return
+	player.hovered_ability = kind
+	var ability: Dictionary = player.abilities[kind]
+	var numbers: Dictionary = player.ability_numbers(kind)
+	var span: Vector2i = _dice_span(numbers["damage"])
+	var kinds: Dictionary = {"melee": "melee", "ranged": "ranged", "spell": "spell"}
+	var text: String = "[b]%s[/b]  (%s, %s)\n" % [ability["name"], kinds[ability["kind"]], ability["stat"]]
+	text += "Damage: [color=#ffd080]%s[/color]  (%d–%d, x2 dice on a critical)\n" % [numbers["damage"], span.x, span.y]
+	var cost: String = "1 action"
+	if int(ability["mana"]) > 0:
+		cost += " + %d mana (you have %d)" % [ability["mana"], int(player.mana)]
+	text += "Cost: [color=#ffd25a]%s[/color]\n" % cost
+	text += "Range: %.1f m%s\n" % [float(ability["range"]),
+			"" if ability["kind"] == "melee" else ", needs a clear shot (enemies and obstacles block it)"]
+	text += "To hit: d20 + %d against the target's AC · critical on %d+" % [numbers["bonus"], numbers["crit_from"]]
 	_ability_tip_label.text = text
 	_ability_tip.visible = true
 	_ability_tip.reset_size()
@@ -357,10 +401,11 @@ func _refresh() -> void:
 		for combatant: Node3D in combat.order:
 			if not is_instance_valid(combatant):
 				continue
-			var dead: bool = combatant != player and (combatant as Enemy).is_dead()
+			var dead: bool = (combatant as PartyMember).is_dead() if combatant is PartyMember else (combatant as Enemy).is_dead()
 			var active: bool = combatant == combat.current
-			var text: String = "You" if combatant == player else (combatant as Enemy).display_name
-			var color: Color = ACTIVE_COLOR if active else (Color(0.5, 0.5, 0.55) if dead else Color.WHITE)
+			var text: String = CombatManager.combatant_name(combatant)
+			var color: Color = ACTIVE_COLOR if active else (Color(0.5, 0.5, 0.55) if dead
+					else (Color(0.6, 0.85, 1.0) if combatant is PartyMember else Color(1.0, 0.7, 0.65)))
 			var chip := _panel()
 			chip.add_child(_label(text, 14, color))
 			if active:
@@ -369,24 +414,25 @@ func _refresh() -> void:
 				style.set_border_width_all(2)
 				chip.add_theme_stylebox_override("panel", style)
 			_order_box.add_child(chip)
-		if combat.current == player:
-			_turn_label.text = "Your turn"
+		if combat.current is PartyMember:
+			_turn_label.text = "Your turn: %s" % (combat.current as PartyMember).display_name
 		elif is_instance_valid(combat.current):
-			_turn_label.text = "%s's turn" % (combat.current as Enemy).display_name
+			_turn_label.text = "%s's turn" % CombatManager.combatant_name(combat.current)
 		else:
 			_turn_label.text = ""
 	_refresh_bar()
 
 
 func _refresh_bar() -> void:
+	_bar.visible = player != null
 	if player == null:
 		return
 	var my_turn: bool = player.in_combat and player.my_turn
 	var can_choose: bool = not player.in_combat or (my_turn and player.action_left)
-	_sword_button.disabled = not can_choose
-	_fire_button.disabled = not can_choose
-	_sword_button.set_pressed_no_signal(player.selected_attack == Player.Attack.MELEE)
-	_fire_button.set_pressed_no_signal(player.selected_attack == Player.Attack.FIREBALL)
+	for i: int in _ability_buttons.size():
+		var button: Button = _ability_buttons[i]
+		button.disabled = not can_choose or player.mana < float(player.abilities[i]["mana"])
+		button.set_pressed_no_signal(player.selected_ability == i)
 	_turn_info.visible = my_turn
 	_hint.visible = not player.in_combat
 	if my_turn:
@@ -399,8 +445,8 @@ func _update_costs() -> void:
 	_move_label.text = "Move: %.1f / %.0f m" % [player.move_left, player.move_range]
 	_move_cost_label.text = "−%.1f m" % cost if cost > 0.05 else ""
 	_move_bar.queue_redraw()
-	var previewing: bool = player.action_left and (player.selected_attack != Player.NO_ATTACK
-			or player.hovered_attack != Player.NO_ATTACK)
+	var previewing: bool = player.action_left and (player.selected_ability != PartyMember.NO_ABILITY
+			or player.hovered_ability != PartyMember.NO_ABILITY)
 	if not player.action_left:
 		_action_label.text = "Action 0 / 1"
 		_action_label.add_theme_color_override("font_color", Color(0.65, 0.65, 0.7))
@@ -432,8 +478,8 @@ func _draw_move_bar() -> void:
 ## an attack would use it, gray when used.
 func _draw_action_pip() -> void:
 	var center := Vector2(10, 10)
-	var previewing: bool = player.action_left and (player.selected_attack != Player.NO_ATTACK
-			or player.hovered_attack != Player.NO_ATTACK)
+	var previewing: bool = player.action_left and (player.selected_ability != PartyMember.NO_ABILITY
+			or player.hovered_ability != PartyMember.NO_ABILITY)
 	var color: Color = Color(0.35, 0.85, 0.45)
 	if not player.action_left:
 		color = SPENT_COLOR
@@ -445,17 +491,18 @@ func _draw_action_pip() -> void:
 
 func _update_tooltip() -> void:
 	if player == null:
+		_tooltip.visible = false
 		return
 	var text: String = ""
-	var enemy: Enemy = player.hovered_enemy
+	var enemy: Enemy = party.hovered_enemy
 	if enemy != null and is_instance_valid(enemy) and not enemy.is_dead():
 		text = "[b]%s[/b]   HP %d / %d   AC %d" % [enemy.display_name, ceili(enemy.health),
 				ceili(enemy.max_health), enemy.armor_class]
-		if player.selected_attack == Player.NO_ATTACK:
-			text += "\n[color=#b0b0bb]Choose an attack (1 / 2), then click[/color]"
+		if player.selected_ability == PartyMember.NO_ABILITY:
+			text += "\n[color=#b0b0bb]Choose an ability (1 / 2), then click[/color]"
 		else:
-			text += "\n" + _attack_line(player.describe_attack(enemy, player.selected_attack),
-					"Sword" if player.selected_attack == Player.Attack.MELEE else "Fireball")
+			text += "\n" + _attack_line(player.describe_attack(enemy, player.selected_ability),
+					"%s: %s" % [player.display_name, player.abilities[player.selected_ability]["name"]])
 	elif player.move_preview["visible"]:
 		var distance: float = player.move_preview["distance"]
 		if player.move_preview["reachable"]:
@@ -479,6 +526,8 @@ func _update_tooltip() -> void:
 func _attack_line(info: Dictionary, title: String) -> String:
 	if not info["in_range"]:
 		return "[color=#ff8a80]%s: out of range (%.1f / %.0f m)[/color]" % [title, info["distance"], info["range"]]
+	if not info["mana_ok"]:
+		return "[color=#ff8a80]%s: not enough mana[/color]" % title
 	if info["blocker"] != "":
 		return "[color=#ff8a80]%s: blocked, %s is in the way[/color]" % [title, info["blocker"]]
 	return "%s: [color=#ffd080]%d%%[/color] to hit, %s" % [title, roundi(float(info["chance"]) * 100.0), info["damage"]]

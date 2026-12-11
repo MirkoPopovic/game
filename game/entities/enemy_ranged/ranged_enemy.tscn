@@ -26,7 +26,7 @@ size = Vector2(1.12, 0.11)
 [node name="RangedEnemy" type="CharacterBody3D" groups=["enemy"]]
 script = ExtResource("1_script")
 display_name = "Cultist"
-max_health = 14.0
+max_health = 22.0
 armor_class = 11
 initiative_bonus = 2
 attack_bonus = 4

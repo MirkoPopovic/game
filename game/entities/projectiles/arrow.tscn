@@ -1,0 +1,54 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_shaft"]
+albedo_color = Color(0.45, 0.32, 0.2, 1)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_shaft"]
+material = SubResource("StandardMaterial3D_shaft")
+top_radius = 0.015
+bottom_radius = 0.015
+height = 0.7
+radial_segments = 5
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_head"]
+albedo_color = Color(0.8, 0.82, 0.85, 1)
+metallic = 0.8
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_head"]
+material = SubResource("StandardMaterial3D_head")
+top_radius = 0.0
+bottom_radius = 0.04
+height = 0.1
+radial_segments = 4
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_trail"]
+shading_mode = 0
+transparency = 1
+albedo_color = Color(1, 1, 0.9, 0.35)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_trail"]
+material = SubResource("StandardMaterial3D_trail")
+top_radius = 0.03
+bottom_radius = 0.005
+height = 0.6
+radial_segments = 5
+rings = 1
+
+[node name="Arrow" type="Node3D"]
+
+[node name="Shaft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0)
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_shaft")
+
+[node name="Head" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, -0.4)
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_head")
+
+[node name="Trail" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0.6)
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_trail")

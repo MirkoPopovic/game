@@ -34,23 +34,27 @@ static func roll(notation: String, crit: bool = false) -> Dictionary:
 	return {"total": maxi(total, 0), "text": text}
 
 
-## d20 + `bonus` against `armor_class`. A natural 20 always hits and crits;
-## a natural 1 always misses. Returns {"hit", "crit", "text", "natural",
+## d20 + `bonus` against `armor_class`. A natural roll of `crit_from` or
+## more (20 by default, lower with Luck) always hits and is a critical; a
+## natural 1 always misses. Returns {"hit", "crit", "text", "natural",
 ## "bonus", "total", "ac"}.
-static func attack(bonus: int, armor_class: int) -> Dictionary:
+static func attack(bonus: int, armor_class: int, crit_from: int = 20) -> Dictionary:
 	var natural: int = randi_range(1, 20)
 	var total: int = natural + bonus
-	var hit: bool = natural == 20 or (natural != 1 and total >= armor_class)
+	var crit: bool = natural >= crit_from
+	var hit: bool = crit or (natural != 1 and total >= armor_class)
 	var text: String = "d20 [%d] + %d = %d vs AC %d" % [natural, bonus, total, armor_class]
-	if natural == 20:
+	if crit:
 		text += ", critical!"
 	elif natural == 1:
 		text += ", natural 1"
-	return {"hit": hit, "crit": natural == 20, "text": text, "natural": natural,
+	return {"hit": hit, "crit": crit, "text": text, "natural": natural,
 		"bonus": bonus, "total": total, "ac": armor_class}
 
 
-## Chance (0..1) that d20 + `bonus` hits `armor_class`.
-static func hit_chance(bonus: int, armor_class: int) -> float:
-	var needed: int = armor_class - bonus
-	return clampf((21.0 - needed) / 20.0, 0.05, 0.95)
+## Chance (0..1) that d20 + `bonus` hits `armor_class`, counting criticals
+## from `crit_from` (they always hit) and the natural 1 (always a miss).
+static func hit_chance(bonus: int, armor_class: int, crit_from: int = 20) -> float:
+	var lowest_hit: int = clampi(armor_class - bonus, 2, 21)
+	lowest_hit = mini(lowest_hit, crit_from)
+	return clampf((21.0 - lowest_hit) / 20.0, 0.0, 0.95)

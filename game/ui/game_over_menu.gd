@@ -1,9 +1,10 @@
 extends CanvasLayer
-## Shown when the player dies: pauses the game, shows the level reached and
-## the kill count, and restarts the scene from the Restart button (also Enter
-## or Space, since the button gets focus). Runs while the tree is paused.
+## Shown when the whole party has fallen: pauses the game, shows each
+## member's level and the party's kills, and restarts the level with the same
+## class from the Restart button (also Enter or Space, since the button gets
+## focus). Runs while the tree is paused.
 
-@export var player: Player
+@export var party: Party
 ## Seconds between the death and the menu, so the death animation can play.
 @export var show_delay: float = 0.8
 
@@ -14,16 +15,19 @@ extends CanvasLayer
 func _ready() -> void:
 	visible = false
 	_restart_button.pressed.connect(_on_restart_pressed)
-	if player != null:
-		player.died.connect(_on_player_died)
+	if party != null:
+		party.wiped.connect(_on_party_wiped)
 
 
-func _on_player_died() -> void:
+func _on_party_wiped() -> void:
 	await get_tree().create_timer(show_delay).timeout
-	_stats_label.text = "Level %d   •   %d kills" % [player.level, player.kills]
+	var kills: int = 0
+	var levels: Array[String] = []
+	for member: PartyMember in party.members:
+		kills += member.kills
+		levels.append("%s %d" % [member.display_name, member.level])
+	_stats_label.text = "The whole party has fallen\n%s   •   %d kills" % ["  ".join(levels), kills]
 	visible = true
-	# Free the mouse from the third-person camera so the button can be clicked.
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = true
 	_restart_button.grab_focus()
 
