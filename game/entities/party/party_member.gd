@@ -5,10 +5,14 @@ extends CharacterBody3D
 ## The Party node handles input and tells members what to do; a member walks
 ## along navigation paths, plays its animations and resolves its attacks.
 ##
-## In combat each member has its own turn: it can walk up to `move_range`
-## meters and take one action (an ability). Attacks are d20 + 2 + rank of
-## the ability's stat against the target's AC; damage is the ability's dice
-## + base + floor(stat × factor). See CharacterStats.
+## In combat each member has its own turn and spends action points (AP,
+## see ActionPoints): +4 AP a turn, up to 6, unused AP carries over. Walking
+## costs 1 AP per `meters_per_ap` meters (3 m, 2.5 m in chain mail), each
+## attack its weapon's AP (light 1, medium 2) and a spell its AP, so several
+## attacks a turn are possible. Physical attacks are d20 + 2 + rank of the
+## stat + weapon weight modifier against AC, and lose the target's DR minus
+## the weapon's penetration; spells roll against MR and ignore DR. A hit
+## deals at least 1. See CharacterStats and Gear.
 
 signal health_changed(current: float, maximum: float)
 signal mana_changed(current: float, maximum: float)
@@ -16,7 +20,7 @@ signal xp_changed
 signal died
 ## Emitted when this member's combat turn ends.
 signal turn_ended
-## Emitted when movement left, the action or the chosen ability changes.
+## Emitted when AP, the movement budget or the chosen ability changes.
 signal turn_state_changed
 
 const NO_ABILITY: int = -1
@@ -38,8 +42,6 @@ const ACTIVE_COLOR := Color(0.95, 0.78, 0.3, 0.9)
 @export var acceleration: float = 40.0
 @export var deceleration: float = 60.0
 @export var turn_speed: float = 14.0
-## Meters a member can walk on each combat turn.
-@export var move_range: float = 8.0
 ## Health and mana regained per second outside combat (testing convenience).
 @export var regen_out_of_combat: float = 3.0
 
@@ -60,15 +62,15 @@ var xp_to_next_level: int = 100
 var kills: int = 0
 var in_combat: bool = false
 var my_turn: bool = false
-var move_left: float = 0.0
-var action_left: bool = false
+## Action points and this turn's movement budget.
+var ap: ActionPoints = ActionPoints.new()
 ## Index into `abilities` of the chosen ability, or NO_ABILITY.
 var selected_ability: int = NO_ABILITY
 ## Ability button the mouse is over in the HUD; only previews its cost.
 var hovered_ability: int = NO_ABILITY
 var selected: bool = false
-## Path preview on this member's turn: {"visible", "distance", "reachable"}.
-var move_preview: Dictionary = {"visible": false, "distance": 0.0, "reachable": true}
+## Path preview on this member's turn: {"visible", "distance", "reachable", "ap"}.
+var move_preview: Dictionary = {"visible": false, "distance": 0.0, "reachable": true, "ap": 0}
 
 var _combat: CombatManager
 var _model: Node3D
@@ -106,6 +108,7 @@ func setup(new_class_id: String, main_character: bool) -> void:
 	is_main_character = main_character
 	stats = CharacterStats.from_dict(class_data["stats"], class_data["armor"])
 	abilities = class_data["abilities"]
+	ap = ActionPoints.new(stats.meters_per_ap())
 	max_health = stats.max_health()
 	health = max_health
 	max_mana = stats.max_mana()
@@ -166,8 +169,9 @@ func _physics_process(delta: float) -> void:
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(target_velocity, rate * delta)
 	if in_combat and my_turn:
 		var step: float = horizontal.length() * delta
-		if step > move_left and step > 0.0:
-			horizontal *= move_left / step
+		var available: float = ap.meters_available()
+		if step > available and step > 0.0:
+			horizontal *= available / step
 	elif in_combat:
 		horizontal = Vector3.ZERO
 	velocity.x = horizontal.x
@@ -179,9 +183,9 @@ func _physics_process(delta: float) -> void:
 	if in_combat and my_turn:
 		var moved: float = Vector2(global_position.x - before.x, global_position.z - before.z).length()
 		if moved > 0.0001:
-			move_left = maxf(move_left - moved, 0.0)
+			ap.spend_meters(moved)
 			turn_state_changed.emit()
-			if move_left <= 0.05:
+			if not ap.can_move():
 				_has_move_target = false
 			_try_auto_end_turn()
 
@@ -245,8 +249,8 @@ func select_ability(index: int) -> void:
 		if in_combat and not my_turn:
 			_notify("Wait for %s's turn" % display_name)
 			return
-		if in_combat and not action_left:
-			_notify("%s's action is used up this turn" % display_name)
+		if in_combat and not ap.can_afford(ability_ap(index)):
+			_notify("%s: not enough AP for %s (%d needed)" % [display_name, abilities[index]["name"], ability_ap(index)])
 			return
 		if mana < float(abilities[index]["mana"]):
 			_notify("%s: not enough mana for %s" % [display_name, abilities[index]["name"]])
@@ -260,6 +264,7 @@ func select_ability(index: int) -> void:
 func enter_combat() -> void:
 	in_combat = true
 	my_turn = false
+	ap.start_combat()
 	_clear_path()
 	_walk_input = Vector3.ZERO
 	velocity.x = 0.0
@@ -280,8 +285,7 @@ func exit_combat() -> void:
 
 func begin_turn() -> void:
 	my_turn = true
-	move_left = move_range
-	action_left = true
+	ap.begin_turn()
 	if max_mana > 0.0:
 		mana = minf(mana + stats.mana_regen(), max_mana)
 		mana_changed.emit(mana, max_mana)
@@ -292,6 +296,7 @@ func end_turn() -> void:
 	if not in_combat or not my_turn or _attacking:
 		return
 	my_turn = false
+	ap.end_turn()
 	_clear_path()
 	selected_ability = NO_ABILITY
 	velocity.x = 0.0
@@ -308,18 +313,48 @@ func initiative_bonus() -> int:
 	return stats.initiative_bonus()
 
 
-## To-hit bonus, damage notation and crit threshold of an ability.
+func damage_reduction() -> int:
+	return stats.damage_reduction()
+
+
+func magic_resist() -> int:
+	return stats.magic_resist()
+
+
+## AP ability `index` costs.
+func ability_ap(index: int) -> int:
+	return Gear.ap_cost(abilities[index])
+
+
+## True if ability `index` can be used now: enough mana and, in combat, on
+## this member's turn with enough AP.
+func can_use(index: int) -> bool:
+	if index < 0 or index >= abilities.size():
+		return false
+	if mana < float(abilities[index]["mana"]):
+		return false
+	if in_combat:
+		return my_turn and ap.can_afford(ability_ap(index))
+	return true
+
+
+## To-hit bonus (with the weapon weight modifier), damage notation, crit
+## threshold, AP cost, penetration and whether it is a spell, for an ability.
 func ability_numbers(index: int) -> Dictionary:
 	var ability: Dictionary = abilities[index]
 	return {
-		"bonus": stats.attack_bonus(ability["stat"]),
+		"bonus": stats.attack_bonus(ability["stat"]) + Gear.hit_modifier(ability),
 		"damage": stats.damage_notation(ability["dice"], ability["base"], ability["stat"], ability["factor"]),
 		"crit_from": stats.crit_threshold(),
+		"ap": Gear.ap_cost(ability),
+		"penetration": Gear.penetration(ability),
+		"spell": Gear.is_spell(ability),
 	}
 
 
-## What using ability `index` on `enemy` would be like:
-## {"chance", "damage", "in_range", "distance", "range", "blocker", "mana_ok"}.
+## What using ability `index` on `enemy` would be like: {"chance", "damage",
+## "defense", "defense_name", "reduction", "in_range", "distance", "range",
+## "blocker", "mana_ok", "ap_ok"}.
 func describe_attack(enemy: Enemy, index: int) -> Dictionary:
 	var ability: Dictionary = abilities[index]
 	var numbers: Dictionary = ability_numbers(index)
@@ -329,14 +364,20 @@ func describe_attack(enemy: Enemy, index: int) -> Dictionary:
 		var hit: Object = CombatManager.shot_blocker(get_world_3d(), _cast_origin(), enemy.get_aim_point(), self, enemy)
 		if hit != null:
 			blocker = CombatManager.describe_blocker(hit)
+	var spell: bool = numbers["spell"]
+	var defense: int = enemy.magic_resist if spell else enemy.armor_class
 	return {
-		"chance": Dice.hit_chance(numbers["bonus"], enemy.armor_class, numbers["crit_from"]),
+		"chance": Dice.hit_chance(numbers["bonus"], defense, numbers["crit_from"]),
 		"damage": numbers["damage"],
+		"defense": defense,
+		"defense_name": "MR" if spell else "AC",
+		"reduction": 0 if spell else Gear.reduction(enemy.damage_reduction, numbers["penetration"]),
 		"in_range": distance <= float(ability["range"]),
 		"distance": distance,
 		"range": float(ability["range"]),
 		"blocker": blocker,
 		"mana_ok": mana >= float(ability["mana"]),
+		"ap_ok": not in_combat or ap.can_afford(numbers["ap"]),
 	}
 
 
@@ -350,10 +391,10 @@ func try_attack(enemy: Enemy, index: int) -> void:
 	if in_combat and not my_turn:
 		_notify("Wait for %s's turn" % display_name)
 		return
-	if in_combat and not action_left:
-		_notify("%s's action is used up this turn" % display_name)
-		return
 	var ability: Dictionary = abilities[index]
+	if in_combat and not ap.can_afford(ability_ap(index)):
+		_notify("%s: not enough AP for %s (%d needed, %d left)" % [display_name, ability["name"], ability_ap(index), ap.ap])
+		return
 	var info: Dictionary = describe_attack(enemy, index)
 	if not info["mana_ok"]:
 		_notify("%s: not enough mana for %s (%d needed)" % [display_name, ability["name"], ability["mana"]])
@@ -369,12 +410,14 @@ func try_attack(enemy: Enemy, index: int) -> void:
 		_combat.start_combat(group, self)
 		if not my_turn:
 			return
-	action_left = false
-	selected_ability = NO_ABILITY
+	ap.spend(ability_ap(index))
 	_has_move_target = false
 	if ability["mana"] > 0:
 		mana -= float(ability["mana"])
 		mana_changed.emit(mana, max_mana)
+	# Keep the ability chosen for the next attack while it is affordable.
+	if not can_use(index):
+		selected_ability = NO_ABILITY
 	turn_state_changed.emit()
 	_perform_attack(enemy, index)
 
@@ -412,7 +455,7 @@ func add_xp(amount: int) -> void:
 ## for the member being controlled, with what the mouse is over.
 func update_preview(on_ground: bool, ground_point: Vector3, over_enemy: bool) -> void:
 	var show: bool = in_combat and my_turn and on_ground and not over_enemy \
-			and selected_ability == NO_ABILITY and not _attacking and move_left > 0.05 \
+			and selected_ability == NO_ABILITY and not _attacking and ap.can_move() \
 			and not _has_move_target
 	move_preview["visible"] = show
 	if not show:
@@ -423,17 +466,23 @@ func update_preview(on_ground: bool, ground_point: Vector3, over_enemy: bool) ->
 	_preview_path[0] = global_position
 	var distance: float = CombatManager.path_length(_preview_path)
 	move_preview["distance"] = distance
-	move_preview["reachable"] = distance <= move_left + 0.01
+	move_preview["reachable"] = distance <= ap.meters_available() + 0.01
+	move_preview["ap"] = ap.ap_for_meters(distance)
 
 
-## Meters the walk in progress or the hovered path would use (capped at what
-## is left this turn), for the HUD.
-func pending_move_cost() -> float:
+## AP the hovered or chosen ability, the hovered path or the walk in progress
+## would use, for the HUD. Can be more than the AP left (path too long).
+func pending_ap_cost() -> int:
+	if not (in_combat and my_turn):
+		return 0
+	var ability: int = hovered_ability if hovered_ability != NO_ABILITY else selected_ability
+	if ability != NO_ABILITY:
+		return ability_ap(ability)
 	if _has_move_target:
-		return minf(CombatManager.path_length(_remaining_path()), move_left)
+		return ap.ap_for_meters(CombatManager.path_length(_remaining_path()))
 	if move_preview["visible"]:
-		return minf(float(move_preview["distance"]), move_left)
-	return 0.0
+		return int(move_preview["ap"])
+	return 0
 
 
 # ---------------------------------------------------------------- attacks
@@ -461,8 +510,13 @@ func _resolve_attack(enemy: Enemy, index: int) -> void:
 		return
 	var ability: Dictionary = abilities[index]
 	var numbers: Dictionary = ability_numbers(index)
-	var roll: Dictionary = Dice.attack(numbers["bonus"], enemy.armor_class, numbers["crit_from"])
-	var dmg: Dictionary = Dice.roll(numbers["damage"], roll["crit"]) if roll["hit"] else {}
+	var spell: bool = numbers["spell"]
+	var roll: Dictionary = Dice.attack(numbers["bonus"], enemy.magic_resist if spell else enemy.armor_class,
+			numbers["crit_from"], "MR" if spell else "AC")
+	var dmg: Dictionary = {}
+	if roll["hit"]:
+		var reduction: int = 0 if spell else Gear.reduction(enemy.damage_reduction, numbers["penetration"])
+		dmg = Dice.reduce(Dice.roll(numbers["damage"], roll["crit"]), reduction)
 	_combat.report_attack(display_name, enemy.display_name, roll, dmg)
 	if ability["kind"] != "melee" and ability.has("projectile"):
 		var origin: Vector3 = _cast_origin()
@@ -481,9 +535,15 @@ func _resolve_attack(enemy: Enemy, index: int) -> void:
 		_combat.log_line("%s misses %s: %s" % [display_name, enemy.display_name, roll["text"]])
 
 
+## Ends the turn by itself once nothing is left to do: no meters to walk
+## and no ability affordable.
 func _try_auto_end_turn() -> void:
-	if in_combat and my_turn and not action_left and move_left <= 0.05 and not _attacking:
-		end_turn()
+	if not (in_combat and my_turn) or _attacking or ap.can_move():
+		return
+	for i: int in abilities.size():
+		if can_use(i):
+			return
+	end_turn()
 
 
 # ---------------------------------------------------------------- helpers
@@ -497,7 +557,7 @@ func _can_walk() -> bool:
 	if is_dead() or _attacking:
 		return false
 	if in_combat:
-		return my_turn and move_left > 0.0
+		return my_turn and ap.can_move()
 	return true
 
 
@@ -641,16 +701,17 @@ func _set_ring_radius(mesh: TorusMesh, radius: float) -> void:
 
 
 ## Small ring under the member: green when selected outside combat, gold
-## on its combat turn. Blue ring: movement left on its turn. Orange ring:
+## on its combat turn. Blue ring: how far it can still walk on its turn
+## (movement budget plus all AP). Orange ring:
 ## range of the chosen ability.
 func _update_rings() -> void:
 	var dead: bool = is_dead()
 	_select_ring.visible = not dead and ((selected and not in_combat) or (in_combat and my_turn))
 	_select_material.albedo_color = ACTIVE_COLOR if in_combat else SELECT_COLOR
-	var show_move: bool = in_combat and my_turn and move_left > 0.05 and not dead
+	var show_move: bool = in_combat and my_turn and ap.can_move() and not dead
 	_move_ring.visible = show_move
 	if show_move:
-		_set_ring_radius(_move_ring_mesh, move_left)
+		_set_ring_radius(_move_ring_mesh, ap.meters_available())
 	var show_range: bool = selected_ability != NO_ABILITY and not dead
 	_range_ring.visible = show_range
 	if show_range:
@@ -708,7 +769,7 @@ func _draw_path() -> void:
 	if path.size() < 2:
 		return
 	_marker.global_position = Vector3(path[path.size() - 1].x, 0.05, path[path.size() - 1].z)
-	var budget: float = move_left if in_combat else INF
+	var budget: float = ap.meters_available() if in_combat else INF
 	_path_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	var walked: float = 0.0
 	for i: int in range(1, path.size()):

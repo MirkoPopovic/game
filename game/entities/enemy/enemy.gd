@@ -6,12 +6,19 @@ extends CharacterBody3D
 ## a party member comes within `sight_range` and in line of sight, the enemy
 ## starts a fight (see CombatManager), and its whole group joins.
 ##
-## In combat it acts only on its turn (`take_turn`): it picks the nearest
-## living party member, walks up to `move_range` meters toward them along a
-## path around obstacles, then attacks if they are within `attack_range`.
-## An attack is a d20 + `attack_bonus` roll against the member's armor
-## class; a hit deals `damage` (dice notation, e.g. "1d10+2"). XP for the
-## kill is shared by the living party members.
+## In combat it acts only on its turn (`take_turn`) and uses action points
+## like the party (see ActionPoints): +4 AP a turn, up to 6. It picks the
+## nearest party member in the fight; while that member is in reach it
+## attacks as long as it has `attack_ap_cost` AP, otherwise it walks closer
+## along a path around obstacles (1 AP per `meters_per_ap` m) and then
+## attacks with what is left.
+##
+## A physical attack is d20 + `attack_bonus` against the member's AC; a hit
+## deals `damage` (dice notation, e.g. "1d6+2") minus the member's DR less
+## `armor_penetration`. With `attack_is_spell` it rolls against the member's
+## MR instead and ignores DR. A hit deals at least 1. Party attacks against
+## this enemy use `armor_class`, `magic_resist` and `damage_reduction`. XP
+## for the kill is shared by the living party members.
 ##
 ## The look comes from the `Model` child (an imported .glb) with the
 ## animations Idle, Run, Attack and Death. Subclasses (like RangedEnemy)
@@ -33,16 +40,26 @@ const HOVER_COLOR := Color(1.0, 0.25, 0.2, 0.22)
 ## Name shown in the turn order and the combat log.
 @export var display_name: String = "Brute"
 @export var max_health: float = 30.0
-## Attacks must reach this to hit (d20 + bonus >= armor class).
+## Physical attacks must reach this to hit (d20 + bonus >= armor class).
 @export var armor_class: int = 12
+## Taken off each physical hit (less the weapon's armor penetration).
+@export var damage_reduction: int = 2
+## Spells must reach this to hit (d20 + bonus >= magic resist).
+@export var magic_resist: int = 10
 @export var initiative_bonus: int = 0
 @export var attack_bonus: int = 4
 ## Damage on a hit, in dice notation.
 @export var damage: String = "1d6+2"
 ## The enemy can attack a party member within this horizontal distance, in m.
 @export var attack_range: float = 1.9
-## Meters the enemy can walk on its turn.
-@export var move_range: float = 5.0
+## Meters walked for 1 AP.
+@export var meters_per_ap: float = 2.5
+## AP one attack costs (2 for a medium weapon or a spell).
+@export var attack_ap_cost: int = 2
+## Lowers the target's damage reduction for this enemy's hits.
+@export var armor_penetration: int = 2
+## True if the attack is a spell: it rolls against MR and ignores DR.
+@export var attack_is_spell: bool = false
 ## Walking speed while it moves on its turn, in m/s.
 @export var speed: float = 3.5
 ## The enemy notices a party member within this distance (with line of sight), in m.
@@ -60,6 +77,7 @@ const HOVER_COLOR := Color(1.0, 0.25, 0.2, 0.22)
 
 var health: float
 var in_combat: bool = false
+var ap: ActionPoints = ActionPoints.new()
 var _party: Party
 var _target: PartyMember
 var _combat: CombatManager
@@ -85,6 +103,7 @@ func _ready() -> void:
 	if _combat != null:
 		_party = _combat.party
 	health = max_health
+	ap = ActionPoints.new(meters_per_ap)
 	_update_health_bar()
 	_sight_timer = randf() * 0.2
 
@@ -134,27 +153,52 @@ func _physics_process(delta: float) -> void:
 	_face_health_bar_to_camera()
 
 
-## Plays this enemy's turn against the nearest living party member: close
-## in if needed, then attack if possible.
+## Plays this enemy's turn: against the nearest party member in the fight,
+## attack while it is in reach and AP allows, otherwise walk closer and
+## attack with the AP that is left. A new target is picked if one falls.
 func take_turn(party: Party) -> void:
 	if is_dead():
 		return
-	var target: PartyMember = party.nearest_member(global_position, true)
-	if target == null:
-		return
-	_target = target
+	ap.begin_turn()
 	await _wait(0.3)
-	if _wants_to_close_in(_horizontal_distance(target.global_position)):
-		await _move_toward(target)
-	if not is_dead() and not target.is_dead() and _can_attack_from_here(_horizontal_distance(target.global_position)):
-		await _attack(target)
-	elif not is_dead():
+	var attacked: bool = false
+	var moved: bool = false
+	while not is_dead() and in_combat:
+		var target: PartyMember = party.nearest_member(global_position, true)
+		if target == null:
+			break
+		_target = target
+		var distance: float = _horizontal_distance(target.global_position)
+		if _can_attack_from_here(distance) and not _wants_to_close_in(distance):
+			if not ap.can_afford(attack_ap_cost):
+				break
+			ap.spend(attack_ap_cost)
+			attacked = true
+			await _attack(target)
+			continue
+		# Walk closer; it stops in reach, so the AP it doesn't need stays
+		# for attacking.
+		if not ap.can_move():
+			break
+		var walked: float = await _move_toward(target)
+		if walked < 0.1:
+			# Can't get any closer (blocked, or already as close as it goes).
+			if _can_attack_from_here(_horizontal_distance(target.global_position)) and ap.can_afford(attack_ap_cost):
+				ap.spend(attack_ap_cost)
+				attacked = true
+				await _attack(target)
+				continue
+			break
+		moved = true
+	if not is_dead() and moved and not attacked:
 		_combat.log_line("%s moves closer." % display_name)
+	ap.end_turn()
 	await _wait(0.25)
 
 
 func enter_combat() -> void:
 	in_combat = true
+	ap.start_combat()
 
 
 ## Back to standing guard (when everyone it fought has fallen); it can
@@ -214,8 +258,8 @@ func _stop_distance() -> float:
 
 ## The attack at `attack_hit_time`: a melee roll against the target.
 func _attack_effect(target: PartyMember) -> void:
-	var roll: Dictionary = Dice.attack(attack_bonus, target.armor_class())
-	var dmg: Dictionary = Dice.roll(damage, roll["crit"]) if roll["hit"] else {}
+	var roll: Dictionary = roll_attack(target)
+	var dmg: Dictionary = roll_damage(target, roll)
 	_combat.report_attack(display_name, target.display_name, roll, dmg)
 	if roll["hit"]:
 		_combat.log_line("%s hits %s: %s. Damage %s = [color=#ff8080]%d[/color]" % [
@@ -223,6 +267,21 @@ func _attack_effect(target: PartyMember) -> void:
 		target.take_damage(float(dmg["total"]), global_position)
 	else:
 		_combat.log_line("%s misses %s: %s" % [display_name, target.display_name, roll["text"]])
+
+
+## d20 + `attack_bonus` against the target's AC, or its MR for a spell.
+func roll_attack(target: PartyMember) -> Dictionary:
+	if attack_is_spell:
+		return Dice.attack(attack_bonus, target.magic_resist(), 20, "MR")
+	return Dice.attack(attack_bonus, target.armor_class(), 20, "AC")
+
+
+## Damage of a hit after the target's DR (empty on a miss); spells ignore DR.
+func roll_damage(target: PartyMember, roll: Dictionary) -> Dictionary:
+	if not roll["hit"]:
+		return {}
+	var reduction: int = 0 if attack_is_spell else Gear.reduction(target.damage_reduction(), armor_penetration)
+	return Dice.reduce(Dice.roll(damage, roll["crit"]), reduction)
 
 
 func _attack(target: PartyMember) -> void:
@@ -238,26 +297,32 @@ func _attack(target: PartyMember) -> void:
 	_attacking = false
 
 
-## Walks along a path toward the target, at most `move_range` meters, and
-## stops once it is `_stop_distance` away. Returns when it stops or gets stuck.
-func _move_toward(target: PartyMember) -> void:
+## Walks along a path toward the target, as far as its AP allows, and stops
+## once it is `_stop_distance` away. Pays the AP for the meters walked and
+## returns them (0 if it could not move).
+func _move_toward(target: PartyMember) -> float:
 	if _horizontal_distance(target.global_position) <= _stop_distance():
-		return
+		return 0.0
+	var limit: float = ap.meters_available()
 	_path = _combat.find_path(global_position, target.global_position)
 	_path_index = 1
 	_moving = true
 	var walked: float = 0.0
-	var time_left: float = move_range / speed + 1.0
+	var time_left: float = limit / speed + 1.0
 	var last: Vector3 = global_position
 	while time_left > 0.0 and not is_dead():
 		await get_tree().physics_frame
 		time_left -= get_physics_process_delta_time()
 		walked += Vector2(global_position.x - last.x, global_position.z - last.z).length()
 		last = global_position
-		if walked >= move_range or _path_index >= _path.size() \
+		if walked >= limit or _path_index >= _path.size() \
 				or _horizontal_distance(target.global_position) <= _stop_distance():
 			break
 	_moving = false
+	velocity.x = 0.0
+	velocity.z = 0.0
+	ap.spend_meters(minf(walked, limit))
+	return walked
 
 
 ## Looks for party members within `sight_range` and in line of sight. Out

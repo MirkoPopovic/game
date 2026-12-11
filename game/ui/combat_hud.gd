@@ -4,17 +4,19 @@ extends CanvasLayer
 ##   highlighted) and whose turn it is;
 ## - bottom center: the action bar of the member being controlled (the
 ##   leader of the selection, or in combat the member whose turn it is): its
-##   ability buttons (keys 1, 2), and hovering one shows its damage, cost,
-##   range and hit bonus. On a member's turn the bar also shows the action
-##   (a pip) and the movement left (a bar with the meters). What a hovered or
-##   chosen attack, a hovered path or the walk in progress will use is shown
-##   in yellow on them: the pip blinks, the bar marks the meters it costs;
+##   ability buttons (keys 1, 2) with their AP (and mana) cost, greyed out
+##   when not affordable; hovering one shows its damage, cost, range, weight
+##   and hit bonus. On a member's turn the bar also shows the action points
+##   (6 pips, filled = available) and the meters already paid for this turn.
+##   What a hovered or chosen attack, a hovered path or the walk in progress
+##   will cost blinks yellow on the pips;
 ## - middle of the screen: short messages, e.g. why an attack can't happen;
 ## - top right: the dice of the last attack roll (the d20 spins, lands on the
 ##   natural roll, then shows the total, hit or miss, and the damage);
 ## - bottom left: the combat log with every roll;
 ## - next to the mouse: the hovered enemy's health and armor class and the
-##   hit chance of the chosen attack, or the length of the path preview.
+##   hit chance of the chosen attack (against AC or MR), or the length and
+##   AP cost of the path preview.
 
 @export var party: Party
 @export var combat: CombatManager
@@ -39,11 +41,9 @@ var _ability_row: HBoxContainer
 var _ability_buttons: Array[Button] = []
 var _name_label: Label
 var _turn_info: HBoxContainer
-var _move_bar: Control
+var _ap_pips: Control
+var _ap_label: Label
 var _move_label: Label
-var _move_cost_label: Label
-var _action_pip: Control
-var _action_label: Label
 var _ability_tip: PanelContainer
 var _ability_tip_label: RichTextLabel
 var _blink: float = 0.0
@@ -105,7 +105,11 @@ func _rebind() -> void:
 	if player != null:
 		_name_label.text = player.display_name
 		for i: int in player.abilities.size():
-			var button: Button = _attack_button("%d  %s" % [i + 1, player.abilities[i]["name"]], i)
+			var ability: Dictionary = player.abilities[i]
+			var cost: String = "%d AP" % player.ability_ap(i)
+			if int(ability["mana"]) > 0:
+				cost += " · %d mana" % ability["mana"]
+			var button: Button = _attack_button("%d  %s\n%s" % [i + 1, ability["name"], cost], i)
 			_ability_row.add_child(button)
 			_ability_buttons.append(button)
 	_refresh_bar()
@@ -164,33 +168,22 @@ func _build() -> void:
 	_turn_info.add_theme_constant_override("separation", 12)
 	row.add_child(_turn_info)
 	_turn_info.add_child(VSeparator.new())
-	var action_col := VBoxContainer.new()
-	action_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	_turn_info.add_child(action_col)
-	var action_row := HBoxContainer.new()
-	action_row.add_theme_constant_override("separation", 6)
-	action_col.add_child(action_row)
-	_action_pip = Control.new()
-	_action_pip.custom_minimum_size = Vector2(20, 20)
-	_action_pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_action_pip.draw.connect(_draw_action_pip)
-	action_row.add_child(_action_pip)
-	_action_label = _label("", 13, Color.WHITE)
-	_action_label.custom_minimum_size = Vector2(92, 0)
-	action_row.add_child(_action_label)
-	var move_col := VBoxContainer.new()
-	_turn_info.add_child(move_col)
-	var move_row := HBoxContainer.new()
-	move_col.add_child(move_row)
-	_move_label = _label("", 13, Color.WHITE)
+	var ap_col := VBoxContainer.new()
+	ap_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	_turn_info.add_child(ap_col)
+	_ap_pips = Control.new()
+	_ap_pips.custom_minimum_size = Vector2(ActionPoints.MAX * 24, 22)
+	_ap_pips.draw.connect(_draw_ap_pips)
+	ap_col.add_child(_ap_pips)
+	var ap_row := HBoxContainer.new()
+	ap_row.add_theme_constant_override("separation", 10)
+	ap_col.add_child(ap_row)
+	_ap_label = _label("", 13, Color.WHITE)
+	_ap_label.custom_minimum_size = Vector2(70, 0)
+	ap_row.add_child(_ap_label)
+	_move_label = _label("", 12, MOVE_COLOR)
 	_move_label.custom_minimum_size = Vector2(110, 0)
-	move_row.add_child(_move_label)
-	_move_cost_label = _label("", 13, COST_COLOR)
-	move_row.add_child(_move_cost_label)
-	_move_bar = Control.new()
-	_move_bar.custom_minimum_size = Vector2(170, 12)
-	_move_bar.draw.connect(_draw_move_bar)
-	move_col.add_child(_move_bar)
+	ap_row.add_child(_move_label)
 	_end_button = Button.new()
 	_end_button.text = "End turn (Space)"
 	_end_button.focus_mode = Control.FOCUS_NONE
@@ -339,8 +332,8 @@ func _attack_button(text: String, kind: int) -> Button:
 	button.text = text
 	button.toggle_mode = true
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(110, 40)
-	button.add_theme_font_size_override("font_size", 15)
+	button.custom_minimum_size = Vector2(130, 40)
+	button.add_theme_font_size_override("font_size", 13)
 	button.pressed.connect(func() -> void:
 		if player != null:
 			player.select_ability(kind)
@@ -361,16 +354,28 @@ func _show_ability_tip(kind: int) -> void:
 	var ability: Dictionary = player.abilities[kind]
 	var numbers: Dictionary = player.ability_numbers(kind)
 	var span: Vector2i = _dice_span(numbers["damage"])
-	var kinds: Dictionary = {"melee": "melee", "ranged": "ranged", "spell": "spell"}
-	var text: String = "[b]%s[/b]  (%s, %s)\n" % [ability["name"], kinds[ability["kind"]], ability["stat"]]
+	var spell: bool = numbers["spell"]
+	var kind_text: String = ability["kind"]
+	if not spell:
+		kind_text = "%s %s" % [String(Gear.weapon(ability["weight"])["name"]).to_lower(), kind_text]
+	var text: String = "[b]%s[/b]  (%s, %s)\n" % [ability["name"], kind_text, ability["stat"]]
 	text += "Damage: [color=#ffd080]%s[/color]  (%d–%d, x2 dice on a critical)\n" % [numbers["damage"], span.x, span.y]
-	var cost: String = "1 action"
+	if spell:
+		text += "Ignores armor (DR); at least 1 on a hit\n"
+	else:
+		text += "Minus the target's DR%s; at least 1 on a hit\n" % (
+				" − %d penetration" % numbers["penetration"] if int(numbers["penetration"]) > 0 else "")
+	var cost: String = "%d AP" % numbers["ap"]
+	if player.in_combat:
+		cost += " (you have %d)" % player.ap.ap
 	if int(ability["mana"]) > 0:
 		cost += " + %d mana (you have %d)" % [ability["mana"], int(player.mana)]
 	text += "Cost: [color=#ffd25a]%s[/color]\n" % cost
 	text += "Range: %.1f m%s\n" % [float(ability["range"]),
 			"" if ability["kind"] == "melee" else ", needs a clear shot (enemies and obstacles block it)"]
-	text += "To hit: d20 + %d against the target's AC · critical on %d+" % [numbers["bonus"], numbers["crit_from"]]
+	var modifier: int = Gear.hit_modifier(ability)
+	text += "To hit: d20 + %d%s against the target's %s · critical on %d+" % [numbers["bonus"],
+			" (weight %+d)" % modifier if modifier != 0 else "", "MR" if spell else "AC", numbers["crit_from"]]
 	_ability_tip_label.text = text
 	_ability_tip.visible = true
 	_ability_tip.reset_size()
@@ -428,10 +433,9 @@ func _refresh_bar() -> void:
 	if player == null:
 		return
 	var my_turn: bool = player.in_combat and player.my_turn
-	var can_choose: bool = not player.in_combat or (my_turn and player.action_left)
 	for i: int in _ability_buttons.size():
 		var button: Button = _ability_buttons[i]
-		button.disabled = not can_choose or player.mana < float(player.abilities[i]["mana"])
+		button.disabled = not player.can_use(i)
 		button.set_pressed_no_signal(player.selected_ability == i)
 	_turn_info.visible = my_turn
 	_hint.visible = not player.in_combat
@@ -439,54 +443,44 @@ func _refresh_bar() -> void:
 		_update_costs()
 
 
-## Movement and action on the bar, with what the current choice would use.
+## AP and the paid meters on the bar, with what the current choice would cost.
 func _update_costs() -> void:
-	var cost: float = player.pending_move_cost()
-	_move_label.text = "Move: %.1f / %.0f m" % [player.move_left, player.move_range]
-	_move_cost_label.text = "−%.1f m" % cost if cost > 0.05 else ""
-	_move_bar.queue_redraw()
-	var previewing: bool = player.action_left and (player.selected_ability != PartyMember.NO_ABILITY
-			or player.hovered_ability != PartyMember.NO_ABILITY)
-	if not player.action_left:
-		_action_label.text = "Action 0 / 1"
-		_action_label.add_theme_color_override("font_color", Color(0.65, 0.65, 0.7))
-	elif previewing:
-		_action_label.text = "Action 1 / 1  −1"
-		_action_label.add_theme_color_override("font_color", COST_COLOR)
+	var cost: int = player.pending_ap_cost()
+	var have: int = player.ap.ap
+	_ap_label.text = "AP %d / %d" % [have, ActionPoints.MAX]
+	if cost > have:
+		_ap_label.text += "  −%d!" % cost
+		_ap_label.add_theme_color_override("font_color", MISS_COLOR)
+	elif cost > 0:
+		_ap_label.text += "  −%d" % cost
+		_ap_label.add_theme_color_override("font_color", COST_COLOR)
 	else:
-		_action_label.text = "Action 1 / 1"
-		_action_label.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6))
-	_action_pip.queue_redraw()
+		_ap_label.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6) if have > 0 else Color(0.65, 0.65, 0.7))
+	var budget: float = player.ap.move_budget
+	_move_label.text = "+%.1f m paid" % budget if budget > 0.05 else "%.1f m per AP" % player.ap.meters_per_ap
+	_ap_pips.queue_redraw()
 
 
-func _draw_move_bar() -> void:
-	var size: Vector2 = _move_bar.size
-	var full: float = maxf(player.move_range, 0.01)
-	var left_w: float = size.x * clampf(player.move_left / full, 0.0, 1.0)
-	var cost_w: float = size.x * clampf(player.pending_move_cost() / full, 0.0, 1.0)
-	_move_bar.draw_rect(Rect2(Vector2.ZERO, size), SPENT_COLOR)
-	_move_bar.draw_rect(Rect2(Vector2.ZERO, Vector2(left_w, size.y)), MOVE_COLOR)
-	if cost_w > 0.5:
-		# The meters it would use: the right end of what is left.
-		_move_bar.draw_rect(Rect2(Vector2(left_w - cost_w, 0.0), Vector2(cost_w, size.y)), COST_COLOR)
-	for m: int in range(1, int(full)):
-		var x: float = size.x * m / full
-		_move_bar.draw_line(Vector2(x, 0.0), Vector2(x, size.y), Color(0, 0, 0, 0.35), 1.0)
-
-
-## A green circle while the action is available, yellow and blinking while
-## an attack would use it, gray when used.
-func _draw_action_pip() -> void:
-	var center := Vector2(10, 10)
-	var previewing: bool = player.action_left and (player.selected_ability != PartyMember.NO_ABILITY
-			or player.hovered_ability != PartyMember.NO_ABILITY)
-	var color: Color = Color(0.35, 0.85, 0.45)
-	if not player.action_left:
-		color = SPENT_COLOR
-	elif previewing:
-		color = COST_COLOR.lerp(Color(0.35, 0.85, 0.45), 0.5 + 0.5 * sin(_blink * 8.0))
-	_action_pip.draw_circle(center, 9.0, color)
-	_action_pip.draw_arc(center, 9.0, 0.0, TAU, 24, Color(0, 0, 0, 0.6), 1.5, true)
+## Six pips: green = AP available, yellow and blinking = what the hovered or
+## chosen action would cost, gray = empty.
+func _draw_ap_pips() -> void:
+	if player == null:
+		return
+	var have: int = player.ap.ap
+	var cost: int = mini(player.pending_ap_cost(), have)
+	var blink: float = 0.5 + 0.5 * sin(_blink * 8.0)
+	for i: int in ActionPoints.MAX:
+		var center := Vector2(11 + i * 24, 11)
+		var color: Color = SPENT_COLOR
+		if i < have - cost:
+			color = Color(0.35, 0.85, 0.45)
+		elif i < have:
+			color = COST_COLOR.lerp(Color(0.35, 0.85, 0.45), blink * 0.6)
+		_ap_pips.draw_circle(center, 9.0, color)
+		_ap_pips.draw_arc(center, 9.0, 0.0, TAU, 24, Color(0, 0, 0, 0.6), 1.5, true)
+	# A path too long for the AP: a red mark after the last pip.
+	if player.pending_ap_cost() > have:
+		_ap_pips.draw_circle(Vector2(11 + have * 24, 11), 4.0, Color(MISS_COLOR, blink))
 
 
 func _update_tooltip() -> void:
@@ -496,8 +490,8 @@ func _update_tooltip() -> void:
 	var text: String = ""
 	var enemy: Enemy = party.hovered_enemy
 	if enemy != null and is_instance_valid(enemy) and not enemy.is_dead():
-		text = "[b]%s[/b]   HP %d / %d   AC %d" % [enemy.display_name, ceili(enemy.health),
-				ceili(enemy.max_health), enemy.armor_class]
+		text = "[b]%s[/b]   HP %d / %d   AC %d · DR %d · MR %d" % [enemy.display_name, ceili(enemy.health),
+				ceili(enemy.max_health), enemy.armor_class, enemy.damage_reduction, enemy.magic_resist]
 		if player.selected_ability == PartyMember.NO_ABILITY:
 			text += "\n[color=#b0b0bb]Choose an ability (1 / 2), then click[/color]"
 		else:
@@ -505,10 +499,12 @@ func _update_tooltip() -> void:
 					"%s: %s" % [player.display_name, player.abilities[player.selected_ability]["name"]])
 	elif player.move_preview["visible"]:
 		var distance: float = player.move_preview["distance"]
+		var cost: int = player.move_preview["ap"]
 		if player.move_preview["reachable"]:
-			text = "Walk %.1f m" % distance
+			text = "Walk %.1f m · %d AP" % [distance, cost]
 		else:
-			text = "[color=#ff8a80]%.1f m: you can walk %.1f m of it[/color]" % [distance, player.move_left]
+			text = "[color=#ff8a80]%.1f m (%d AP): you can walk %.1f m of it[/color]" % [distance, cost,
+					player.ap.meters_available()]
 	if text == "":
 		_tooltip.visible = false
 		return
@@ -528,9 +524,15 @@ func _attack_line(info: Dictionary, title: String) -> String:
 		return "[color=#ff8a80]%s: out of range (%.1f / %.0f m)[/color]" % [title, info["distance"], info["range"]]
 	if not info["mana_ok"]:
 		return "[color=#ff8a80]%s: not enough mana[/color]" % title
+	if not info["ap_ok"]:
+		return "[color=#ff8a80]%s: not enough AP[/color]" % title
 	if info["blocker"] != "":
 		return "[color=#ff8a80]%s: blocked, %s is in the way[/color]" % [title, info["blocker"]]
-	return "%s: [color=#ffd080]%d%%[/color] to hit, %s" % [title, roundi(float(info["chance"]) * 100.0), info["damage"]]
+	var damage: String = info["damage"]
+	if int(info["reduction"]) > 0:
+		damage += " − DR %d" % info["reduction"]
+	return "%s: [color=#ffd080]%d%%[/color] to hit vs %s %d, %s" % [title, roundi(float(info["chance"]) * 100.0),
+			info["defense_name"], info["defense"], damage]
 
 
 # ---------------------------------------------------------------- events
@@ -592,7 +594,7 @@ func _on_attack_rolled(attacker: String, target: String, roll: Dictionary, damag
 		_dice_color = ACTIVE_COLOR
 	_dice_number.add_theme_color_override("font_color", _dice_color)
 	_dice_face.queue_redraw()
-	_dice_total.text = "%d + %d = %d   vs AC %d" % [natural, roll["bonus"], roll["total"], roll["ac"]]
+	_dice_total.text = "%d + %d = %d   vs %s %d" % [natural, roll["bonus"], roll["total"], roll["defense_name"], roll["defense"]]
 	if natural == 20:
 		_dice_result.text = "CRITICAL HIT"
 	elif natural == 1:

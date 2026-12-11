@@ -6,9 +6,32 @@ The current state is a **party-based, turn-based combat prototype** (see the des
 
 - **Class select:** the game starts on a screen with four classes: Warrior, Ranger, Mage and Rogue. Each card shows the portrait, the six stats (STR, DEX, INT, VIT, SPI, LCK), health, mana, armor class and starting abilities. The class you pick is your character (marked ★); the other three join as companions.
 - **Party panel (left):** one card per member with portrait, health and mana (bars with numbers), level, XP and AC. Outside combat, click a card or press **F1-F4** to control that member; **Shift/Ctrl-click** adds or removes members; **All** or **Ctrl+A** selects the whole party. Right-clicking the ground sends every selected member there in a small formation; WASD moves them too.
-- **Stats** follow the design doc: HP = 20 + 5 × VIT, mana = 10 + 5 × SPI (regen 1 + rank SPI per turn), AC = 10 + armor + rank DEX, initiative d20 + rank DEX, to hit d20 + 2 + rank of the ability's stat vs AC, damage = dice + base + floor(stat × factor), critical on 20 − floor(LCK / 10) or more (the Rogue crits on 19-20), and a critical doubles the dice.
-- **Abilities:** Warrior long sword (melee), Ranger short bow (18 m, arrows), Mage fireball (15 m, 8 mana) and staff strike, Rogue daggers (melee). Ranged abilities need a clear shot.
-- **Combat** starts when an enemy sees a party member or you attack one; the whole party and the enemy's group join. Each member takes its own turn in initiative order (8 m of movement and one action); the member whose turn it is is the one you control. Enemies attack the nearest living member. XP for kills is split among the living members. Fallen members stay down; when the whole party falls, the game over menu restarts the level with the same class.
+- **Stats** follow the design doc: HP = 20 + 5 × VIT, mana = 10 + 5 × SPI (regen 1 + rank SPI per turn), AC = 10 + armor AC bonus + rank DEX, magic resist MR = 10 + rank SPI, initiative d20 + rank DEX. Critical on 20 − floor(LCK / 10) or more (the Rogue crits on 19-20); a critical doubles the dice.
+- **Physical attacks:** d20 + 2 + rank of the weapon's stat + weapon weight modifier vs AC. Damage = max(1, dice + base + floor(stat × factor) − max(0, target DR − weapon penetration)).
+- **Spells** (Mage fireball, cultist bolt): d20 + 2 + rank INT (enemies: their attack bonus) vs MR; they ignore DR (still at least 1). The log and the dice say "vs AC 15" or "vs MR 13".
+- **Action points (AP):** combat starts with 4 AP; each later turn adds 4, up to 6, and unused AP carries over. Walking costs 1 AP per *meters per AP* of the armor (meters are bought in whole AP; leftover meters are lost at the end of the turn). Each attack costs its weapon's AP and a spell its AP, so several attacks a turn are possible. The turn ends with **End turn** (Space) or by itself when nothing is left to do. Enemies follow the same rules.
+- **Combat** starts when an enemy sees a party member or you attack one; the enemy's group and the party members within 6 m of the member who started it join (others join when an enemy notices them). Each combatant takes its own turn in initiative order; the member whose turn it is is the one you control. Enemies attack the nearest member in the fight. XP for kills is split among the living members. Fallen members stay down; when the whole party falls, the game over menu restarts the level with the same class.
+
+| Armor | AC bonus | DR | Meters per AP |
+|---|---|---|---|
+| None | 0 | 0 | 3.0 |
+| Light (leather, cloth) | 2 | 1 | 3.0 |
+| Medium (chain mail) | 4 | 3 | 2.5 |
+| Heavy (plate) | 6 | 6 | 2.0 |
+
+| Weapon | AP per attack | To hit | Armor penetration |
+|---|---|---|---|
+| Light | 1 | +2 | 0 |
+| Medium | 2 | +0 | 2 |
+| Heavy | 3 | −2 | 5 |
+
+| Class | STR/DEX/INT/VIT/SPI/LCK | Armor | AC / DR / MR | Walk on 4 AP | Abilities |
+|---|---|---|---|---|---|
+| Warrior | 10/5/5/9/5/6 | Chain mail (medium) | 15 / 3 / 11 | 10 m | Long sword: medium, 2 AP, 1d8+3 + STR × 0.5, 2.2 m (2 attacks a turn) |
+| Ranger | 5/10/5/7/5/8 | Leather (light) | 14 / 1 / 11 | 12 m | Short bow: light, 1 AP, 1d4+1 + DEX × 0.3, 18 m |
+| Mage | 5/5/10/6/9/5 | None | 11 / 0 / 11 | 12 m | Fireball: spell, 2 AP, 8 mana, 2d6+2 + INT × 0.5, 15 m · Staff strike: light, 1 AP, 1d6 + STR × 0.3 |
+| Rogue | 6/9/5/5/5/10 | Leather (light) | 13 / 1 / 11 | 12 m | Daggers: light, 1 AP, 1d4+1 + DEX × 0.3 (4 attacks a turn) |
+
 - Enemies (brutes and cultists) are placed on the map in four groups, with a few boxes as obstacles. Health and mana slowly come back outside combat (a testing convenience).
 
 The game is published to **GitHub Pages** automatically on every push to `main`.
@@ -19,15 +42,16 @@ The game is published to **GitHub Pages** automatically on every push to `main`.
 ├── game/                               # Godot project root
 │   ├── project.godot
 │   ├── export_presets.cfg              # "Web" preset (committed on purpose)
-│   ├── entities/player/                # player.tscn, player.gd, hero.glb (model + animations)
-│   ├── combat/                         # combat_manager.gd (turns, initiative, line of sight), dice.gd (dice rolls)
+│   ├── entities/party/                 # party.gd (input, selection), party_member.gd, models/ and portraits/ per class
+│   ├── combat/                         # combat_manager.gd (turns, initiative, line of sight), dice.gd (dice rolls), character_stats.gd, hero_classes.gd, gear.gd (armor/weapon weight classes), action_points.gd (AP)
 │   ├── entities/enemy/                 # enemy.tscn, enemy.gd, brute.glb (melee enemy; enemy.gd is also the base class for other enemies)
 │   ├── entities/enemy_ranged/          # ranged_enemy.tscn, ranged_enemy.gd, cultist.glb, spell_bolt.tscn (ranged enemy and its bolt's look)
 │   ├── entities/fireball/              # fireball.tscn (the fireball's look; fireball.gd is from the real-time version and unused)
 │   ├── entities/obstacle/              # obstacle_box.tscn (orange 2 m box, static collider; five are placed in the arena)
 │   ├── ui/debug_overlay.gd             # FPS + build version label (top-right)
-│   ├── ui/hud.tscn, hud.gd             # Health + XP bars (top-left), red damage flash
-│   ├── ui/combat_hud.gd                # Turn order, action bar (attacks, movement, End turn), dice display, messages, combat log, hover tooltip
+│   ├── ui/class_select.tscn, .gd       # Class select screen (main scene)
+│   ├── ui/party_panel.gd               # Party cards (left)
+│   ├── ui/combat_hud.gd                # Turn order, action bar (abilities with AP cost, AP pips, End turn), dice display, messages, combat log, hover tooltip
 │   ├── ui/game_over_menu.tscn, .gd     # Death screen with Restart (pauses the game)
 │   └── world/                          # main.tscn (main scene), navigation.gd (bakes the walkable area at start), arena.tscn (grass ground + marble walls), follow_camera.gd (isometric camera), enemy_spawner.gd (wave spawner from the real-time version, not used)
 ├── infra/nginx/game.conf               # Not used yet: for a later droplet deployment
@@ -45,23 +69,22 @@ When you upgrade Godot, change `.godot-version` (just `4.x.y`, without `-stable`
 ## Open and run
 
 1. Start Godot, click **Import**, and select `game/project.godot`.
-2. Press **F5** (Play) to run the main scene (`world/main.tscn`).
+2. Press **F5** (Play) to run the main scene (`ui/class_select.tscn`, then `world/main.tscn`).
 
-Controls: **right click** walks to the clicked spot (`move_to`); **W A S D** or the **arrow keys** also move the player relative to the camera (`move_*`). **1 / 2** or the action bar choose the sword or the fireball, **left click** on an enemy attacks with it (`click`), **Esc** cancels. **Q / E** turn the camera by 45° and the **mouse wheel** zooms. **Space** or **Enter** ends your turn (`end_turn`). All actions are under *Project Settings → Input Map* and use physical key positions.
+Controls: **right click** walks to the clicked spot (`move_to`); **W A S D** or the **arrow keys** also move the player relative to the camera (`move_*`). **1 / 2** or the action bar choose an ability, **left click** on an enemy attacks with it (`click`; the ability stays chosen while you have the AP for another attack), **Esc** cancels. **Q / E** turn the camera by 45° and the **mouse wheel** zooms. **Space** or **Enter** ends your turn (`end_turn`). All actions are under *Project Settings → Input Map* and use physical key positions.
 
 The enemies are placed by hand in `world/main.tscn` under `Enemies` (and the boxes under `Obstacles`); move, add or remove instances of `enemy.tscn` and `ranged_enemy.tscn` there. You can tune the rest in the Inspector:
 
 | Node | Export | Default |
 |---|---|---|
-| `Player` | `max_health`, `armor_class`, `initiative_bonus`, `attack_bonus`, `move_range` | 50, 14, +2, +6, 8 m |
-| `Player` | `melee_damage`, `melee_range`, `fireball_damage`, `fireball_range` | 1d10+4, 2.2 m, 2d6+2, 15 m |
-| `Player` | `speed`, `acceleration`, `deceleration`, `turn_speed`, `regen_out_of_combat` | 6 m/s, 40 m/s², 60 m/s², 14, 3 HP/s |
-| `Player` | `melee_anim_speed`, `cast_anim_speed`, `first_level_xp`, `level_xp_growth` | ×1.3, ×1.4, 100 XP, ×1.25 per level |
-| `Enemy` (brute, `entities/enemy/enemy.tscn`) | `max_health`, `armor_class`, `initiative_bonus`, `attack_bonus`, `damage` | 18, 12, +0, +4, 1d6+2 |
-| `Enemy` | `attack_range`, `move_range`, `speed`, `sight_range`, `xp_reward` | 1.9 m, 5 m, 3.5 m/s, 9 m, 20 XP |
-| `RangedEnemy` (cultist, `entities/enemy_ranged/ranged_enemy.tscn`) | `max_health`, `armor_class`, `initiative_bonus`, `attack_bonus`, `damage` | 14, 11, +2, +4, 1d6+1 |
-| `RangedEnemy` | `attack_range`, `preferred_distance`, `move_range`, `sight_range`, `xp_reward` | 14 m, 9 m, 5 m, 10 m, 30 XP |
-| `Combat` (`main.tscn`) | `join_radius` | 12 m |
+| `Party` member (class data in `combat/hero_classes.gd`, armor/weapons in `combat/gear.gd`) | `speed`, `acceleration`, `deceleration`, `turn_speed`, `regen_out_of_combat` | 5.5 m/s, 40 m/s², 60 m/s², 14, 3 HP/s |
+| `Enemy` (brute, `entities/enemy/enemy.tscn`) | `max_health`, `armor_class`, `damage_reduction`, `magic_resist`, `initiative_bonus`, `attack_bonus`, `damage` | 30, 12, 2, 10, +0, +4, 1d6+2 |
+| `Enemy` | `attack_ap_cost`, `armor_penetration`, `attack_is_spell`, `meters_per_ap` | 2 AP (medium), 2, no, 2.5 m |
+| `Enemy` | `attack_range`, `speed`, `sight_range`, `xp_reward` | 1.9 m, 3.5 m/s, 9 m, 20 XP |
+| `RangedEnemy` (cultist, `entities/enemy_ranged/ranged_enemy.tscn`) | `max_health`, `armor_class`, `damage_reduction`, `magic_resist`, `initiative_bonus`, `attack_bonus`, `damage` | 22, 11, 0, 13, +2, +4, 1d6+1 |
+| `RangedEnemy` | `attack_ap_cost`, `attack_is_spell`, `meters_per_ap` | 2 AP (spell), yes, 3.0 m |
+| `RangedEnemy` | `attack_range`, `preferred_distance`, `sight_range`, `xp_reward` | 14 m, 9 m, 10 m, 30 XP |
+| `Combat` (`main.tscn`) | `join_radius`, `party_join_radius` | 12 m, 6 m |
 | `FollowCamera` | `pitch_degrees`, `yaw_degrees`, `distance`, `min_distance`, `max_distance` | 55°, 45°, 16 m, 7 m, 30 m |
 
 The debug label shows `Build: dev` when you run in the editor, or in a local export that has no `version.txt`.

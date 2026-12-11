@@ -5,10 +5,15 @@ extends RefCounted
 ##
 ## - rank of a stat = floor(stat / 5) (Luck counts every 10 for crits)
 ## - HP = 20 + 5 × VIT, mana = 10 + 5 × SPI, mana regen per turn = 1 + rank SPI
-## - AC = 10 + armor + rank DEX
+## - AC = 10 + armor AC bonus + rank DEX; armor also gives damage reduction
+##   (DR) and sets the meters walked per AP (see Gear)
+## - magic resist (MR) = 10 + rank SPI (gear MR comes later)
 ## - initiative bonus = rank DEX
-## - to hit = d20 + 2 + rank of the weapon's stat + item bonus, against AC
-## - damage = dice + base + floor(stat × factor); a critical doubles the dice
+## - to hit (physical) = d20 + 2 + rank of the weapon's stat + weapon weight
+##   modifier, against AC; spells roll d20 + 2 + rank INT against MR
+## - damage = dice + base + floor(stat × factor); a critical doubles the dice.
+##   A physical hit loses max(0, DR − penetration), spells ignore DR; a hit
+##   always deals at least 1
 ## - a critical happens on a natural roll of 20 − floor(LCK / 10) or more
 
 const STAT_NAMES: Array[String] = ["STR", "DEX", "INT", "VIT", "SPI", "LCK"]
@@ -20,11 +25,11 @@ var intelligence: int = 5
 var vitality: int = 5
 var spirit: int = 5
 var luck: int = 5
-## Armor value of the worn armor (leather 2, chain 4, plate 6).
-var armor: int = 0
+## Weight class of the worn armor: "none", "light", "medium" or "heavy".
+var armor: String = "none"
 
 
-static func from_dict(values: Dictionary, armor_value: int) -> CharacterStats:
+static func from_dict(values: Dictionary, armor_weight: String) -> CharacterStats:
 	var stats := CharacterStats.new()
 	stats.strength = values.get("STR", 5)
 	stats.dexterity = values.get("DEX", 5)
@@ -32,7 +37,7 @@ static func from_dict(values: Dictionary, armor_value: int) -> CharacterStats:
 	stats.vitality = values.get("VIT", 5)
 	stats.spirit = values.get("SPI", 5)
 	stats.luck = values.get("LCK", 5)
-	stats.armor = armor_value
+	stats.armor = armor_weight
 	return stats
 
 
@@ -64,7 +69,20 @@ func mana_regen() -> float:
 
 
 func armor_class() -> int:
-	return 10 + armor + rank(dexterity)
+	return 10 + int(Gear.armor(armor)["ac"]) + rank(dexterity)
+
+
+func damage_reduction() -> int:
+	return int(Gear.armor(armor)["dr"])
+
+
+func magic_resist() -> int:
+	return 10 + rank(spirit)
+
+
+## Meters walked for 1 AP in this armor.
+func meters_per_ap() -> float:
+	return float(Gear.armor(armor)["meters_per_ap"])
 
 
 func initiative_bonus() -> int:

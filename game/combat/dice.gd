@@ -34,27 +34,39 @@ static func roll(notation: String, crit: bool = false) -> Dictionary:
 	return {"total": maxi(total, 0), "text": text}
 
 
-## d20 + `bonus` against `armor_class`. A natural roll of `crit_from` or
-## more (20 by default, lower with Luck) always hits and is a critical; a
-## natural 1 always misses. Returns {"hit", "crit", "text", "natural",
-## "bonus", "total", "ac"}.
-static func attack(bonus: int, armor_class: int, crit_from: int = 20) -> Dictionary:
+## d20 + `bonus` against `defense` (an AC, or an MR for spells; `defense_name`
+## says which, for the text). A natural roll of `crit_from` or more (20 by
+## default, lower with Luck) always hits and is a critical; a natural 1
+## always misses. Returns {"hit", "crit", "text", "natural", "bonus",
+## "total", "defense", "defense_name"}.
+static func attack(bonus: int, defense: int, crit_from: int = 20, defense_name: String = "AC") -> Dictionary:
 	var natural: int = randi_range(1, 20)
 	var total: int = natural + bonus
 	var crit: bool = natural >= crit_from
-	var hit: bool = crit or (natural != 1 and total >= armor_class)
-	var text: String = "d20 [%d] + %d = %d vs AC %d" % [natural, bonus, total, armor_class]
+	var hit: bool = crit or (natural != 1 and total >= defense)
+	var text: String = "d20 [%d] + %d = %d vs %s %d" % [natural, bonus, total, defense_name, defense]
 	if crit:
 		text += ", critical!"
 	elif natural == 1:
 		text += ", natural 1"
 	return {"hit": hit, "crit": crit, "text": text, "natural": natural,
-		"bonus": bonus, "total": total, "ac": armor_class}
+		"bonus": bonus, "total": total, "defense": defense, "defense_name": defense_name}
 
 
-## Chance (0..1) that d20 + `bonus` hits `armor_class`, counting criticals
-## from `crit_from` (they always hit) and the natural 1 (always a miss).
-static func hit_chance(bonus: int, armor_class: int, crit_from: int = 20) -> float:
-	var lowest_hit: int = clampi(armor_class - bonus, 2, 21)
+## Takes `reduction` (target DR minus penetration, 0 for spells) off a damage
+## roll from `roll`; a hit always deals at least 1. Updates "total" and "text".
+static func reduce(damage: Dictionary, reduction: int) -> Dictionary:
+	var result: Dictionary = damage.duplicate()
+	var before: int = damage["total"]
+	result["total"] = maxi(1, before - reduction)
+	if reduction > 0:
+		result["text"] = "%s − DR %d" % [damage["text"], reduction]
+	return result
+
+
+## Chance (0..1) that d20 + `bonus` hits `defense` (AC or MR), counting
+## criticals from `crit_from` (they always hit) and the natural 1 (always a miss).
+static func hit_chance(bonus: int, defense: int, crit_from: int = 20) -> float:
+	var lowest_hit: int = clampi(defense - bonus, 2, 21)
 	lowest_hit = mini(lowest_hit, crit_from)
 	return clampf((21.0 - lowest_hit) / 20.0, 0.0, 0.95)

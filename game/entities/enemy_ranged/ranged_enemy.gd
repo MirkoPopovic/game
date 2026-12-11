@@ -5,7 +5,9 @@ extends Enemy
 ## (stopping about `preferred_distance` away) and casts if it then can.
 ## It only casts with a clear shot: another enemy or an obstacle in the way
 ## blocks it, and then it walks closer instead. The bolt is a d20 roll like
-## any attack; it flies to the target either way, and a miss flies past.
+## spell attack against the target's magic resist (MR), ignoring armor
+## (DR); it costs `attack_ap_cost` AP (2), so with 4 AP it casts twice.
+## It flies to the target either way, and a miss flies past.
 
 const BOLT_SCENE: PackedScene = preload("res://entities/enemy_ranged/spell_bolt.tscn")
 const CAST_OFFSET := Vector3(0.0, 1.2, 0.0)
@@ -30,8 +32,8 @@ func _stop_distance() -> float:
 
 
 func _attack_effect(target: PartyMember) -> void:
-	var roll: Dictionary = Dice.attack(attack_bonus, target.armor_class())
-	var dmg: Dictionary = Dice.roll(damage, roll["crit"]) if roll["hit"] else {}
+	var roll: Dictionary = roll_attack(target)
+	var dmg: Dictionary = roll_damage(target, roll)
 	_combat.report_attack(display_name, target.display_name, roll, dmg)
 	var origin: Vector3 = _cast_point.global_position if _cast_point != null else global_position + CAST_OFFSET
 	var chest: Vector3 = target.global_position + Vector3.UP * 1.1

@@ -2,7 +2,7 @@ extends Control
 ## First screen: the player picks one of the four classes. The picked class
 ## is the player's own character; the other three join as companions. Each
 ## card shows the portrait, a short description, the six stats, health,
-## mana, armor class, starting armor and abilities (to-hit and damage).
+## mana, armor class, DR, MR, starting armor and abilities (AP, to-hit and damage).
 ## Clicking a card highlights it; "Start" (or double-clicking a card, or
 ## Enter) loads the level.
 
@@ -141,12 +141,15 @@ func _make_card(class_id: String) -> Control:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info.add_theme_font_size_override("normal_font_size", 12)
 	info.add_theme_font_size_override("bold_font_size", 12)
-	var text: String = "HP [b]%d[/b] · Mana [b]%d[/b] · AC [b]%d[/b]\n%s\n" % [
-		stats.max_health(), stats.max_mana(), stats.armor_class(), data["armor_name"]]
+	var text: String = "HP [b]%d[/b] · Mana [b]%d[/b] · AC [b]%d[/b] · DR [b]%d[/b] · MR [b]%d[/b]\n" % [
+		stats.max_health(), stats.max_mana(), stats.armor_class(), stats.damage_reduction(), stats.magic_resist()]
+	text += "%s (%s): %.1f m per AP\n" % [data["armor_name"], String(Gear.armor(data["armor"])["name"]).to_lower(),
+		stats.meters_per_ap()]
 	for ability: Dictionary in data["abilities"]:
 		var damage: String = stats.damage_notation(ability["dice"], ability["base"], ability["stat"], ability["factor"])
-		text += "[color=#ffd080]%s[/color]: d20+%d to hit, %s damage, %.0f m%s\n" % [
-			ability["name"], stats.attack_bonus(ability["stat"]), damage, float(ability["range"]),
+		text += "[color=#ffd080]%s[/color]: %d AP, d20+%d vs %s, %s damage, %.0f m%s\n" % [
+			ability["name"], Gear.ap_cost(ability), stats.attack_bonus(ability["stat"]) + Gear.hit_modifier(ability),
+			"MR" if Gear.is_spell(ability) else "AC", damage, float(ability["range"]),
 			", %d mana" % ability["mana"] if int(ability["mana"]) > 0 else ""]
 	text += "Critical on %d+" % stats.crit_threshold()
 	info.text = text
